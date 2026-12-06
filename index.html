@@ -46,6 +46,7 @@ header{position:sticky;top:0;z-index:20;background:color-mix(in srgb,var(--bg) 9
   <div class="bar">
     <a class="logo" href="#" id="home">News<b>stand</b></a>
     <button class="icon" id="searchBtn" aria-label="Search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></button>
+    <button class="icon" id="setBtn" aria-label="Settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
     <button class="icon" id="refreshBtn" aria-label="Refresh"><svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg></button>
   </div>
   <form class="search" id="searchForm"><input id="q" type="search" placeholder="Search news…" autocomplete="off"><button class="cat" type="submit">Go</button></form>
@@ -140,9 +141,10 @@ body.reading #reader{display:block}
 <script>
 {
 /* ---------- CONFIG ---------- */
-// The Guardian's public "test" key works out of the box but is rate-limited.
-// Get your own free key at https://open-platform.theguardian.com/access/ and paste it here.
-const GUARDIAN_KEY = 'test';
+// The Guardian's shared "test" key is often over its limit. Get your own free key at
+// https://open-platform.theguardian.com/access/ and paste it in the app's Settings (gear icon):
+// it is saved only in your browser, so it never appears in your public GitHub code.
+const DEFAULT_GUARDIAN_KEY = 'test';
 const PAGE = 10;
 
 /* ---------- helpers ---------- */
@@ -176,18 +178,29 @@ const items = new Map();
 const add = it => (items.set(it.id, it), it);
 const named = (n, f) => (f.label = n, f);
 
+let guardianApiDown = false;
+const gkey = () => store.get('gkey', '') || DEFAULT_GUARDIAN_KEY;
+function guardianApi(opts, page) {
+  const p = new URLSearchParams({ 'api-key': gkey(), 'page-size': opts.size || PAGE, page: page + 1, 'order-by': 'newest', 'show-fields': 'thumbnail,trailText,wordcount' });
+  if (opts.section) p.set('section', opts.section);
+  if (opts.tag) p.set('tag', opts.tag);
+  if (opts.q) { p.set('q', opts.q); p.set('order-by', 'relevance'); }
+  return getJSON('https://content.guardianapis.com/search?' + p).then(j => j.response.results.map(r => add({
+    id: 'g:' + r.id, src: 'guardian', source: 'The Guardian', title: r.webTitle, url: r.webUrl,
+    img: r.fields?.thumbnail || '', summary: strip(r.fields?.trailText), time: parseDate(r.webPublicationDate),
+    words: +r.fields?.wordcount || 0, raw: r.id, section: r.sectionName
+  })));
+}
 function guardian(opts) {
+  // If the API key is refused or over its limit, switch to the Guardian's own RSS feed for that section.
+  const viaRss = opts.q ? null : rss(`https://www.theguardian.com/${opts.tag || opts.section || 'international'}/rss`, 'The Guardian');
   return named('The Guardian', async page => {
-    const p = new URLSearchParams({ 'api-key': GUARDIAN_KEY, 'page-size': opts.size || PAGE, page: page + 1, 'order-by': 'newest', 'show-fields': 'thumbnail,trailText,wordcount' });
-    if (opts.section) p.set('section', opts.section);
-    if (opts.tag) p.set('tag', opts.tag);
-    if (opts.q) { p.set('q', opts.q); p.set('order-by', 'relevance'); }
-    const j = await getJSON('https://content.guardianapis.com/search?' + p);
-    return j.response.results.map(r => add({
-      id: 'g:' + r.id, src: 'guardian', source: 'The Guardian', title: r.webTitle, url: r.webUrl,
-      img: r.fields?.thumbnail || '', summary: strip(r.fields?.trailText), time: parseDate(r.webPublicationDate),
-      words: +r.fields?.wordcount || 0, raw: r.id, section: r.sectionName
-    }));
+    if (!guardianApiDown) {
+      try { return await guardianApi(opts, page); }
+      catch (e) { if (!viaRss) throw e; guardianApiDown = true; console.warn('Guardian API failed, using RSS:', e.message); }
+    }
+    if (!viaRss) throw new Error('429');
+    return viaRss(page);
   });
 }
 function rss(feed, name) {
@@ -282,13 +295,16 @@ async function loadMore() {
   setStatus('<div class="skel"></div><div class="skel"></div>');
   const res = await Promise.allSettled(active.map(s => s.f(s.page)));
   if (gen !== state.gen) return;
-  let batch = [];
+  const groups = [];
   res.forEach((r, i) => {
     const s = active[i];
-    if (r.status === 'fulfilled') { s.page++; s.fails = 0; s.err = ''; if (!r.value.length) s.done = true; batch.push(...r.value); }
+    if (r.status === 'fulfilled') { s.page++; s.fails = 0; s.err = ''; if (!r.value.length) s.done = true; groups.push(r.value.filter(x => x.title && !state.seen.has(x.id)).sort((a, b) => b.time - a.time)); }
     else { s.fails++; s.err = describe(r.reason); if (s.fails >= 2) s.done = true; }   // give up on a source after 2 failures in a row
   });
-  batch = batch.filter(i => i.title && !state.seen.has(i.id)).sort((a, b) => b.time - a.time);
+  // take one story from each source in turn so no single outlet dominates
+  let batch = [];
+  for (let n = 0; groups.some(g => n < g.length); n++) groups.forEach(g => g[n] && batch.push(g[n]));
+  batch = batch.filter((x, i, a) => a.findIndex(y => y.id === x.id) === i);
   batch.forEach(i => state.seen.add(i.id));
   $('#feed').insertAdjacentHTML('beforeend', batch.map((it, n) => card(it, state.first && n === 0)).join(''));
   if (batch.length) state.first = false;
@@ -362,7 +378,7 @@ async function openReader(id) {
   let html = '';
   try {
     if (it.src === 'guardian') {
-      const j = await getJSON(`https://content.guardianapis.com/${it.raw}?api-key=${GUARDIAN_KEY}&show-fields=body,byline`);
+      const j = await getJSON(`https://content.guardianapis.com/${it.raw}?api-key=${gkey()}&show-fields=body,byline`);
       const f = j.response.content.fields || {};
       html = (f.byline ? `<p><strong>${esc(f.byline)}</strong></p>` : '') + (f.body || '');
     } else if (it.src === 'devto') {
@@ -373,6 +389,12 @@ async function openReader(id) {
         '<h3>Top comments</h3>' + (j.children || []).filter(c => c.text).slice(0, 8).map(c => `<div class="comment"><b>${esc(c.author)}</b>${c.text}</div>`).join('');
     } else if (it.src === 'rss') {
       html = it.html;
+      if (/theguardian\.com/.test(it.url) && !guardianApiDown) {
+        try {
+          const j = await getJSON(`https://content.guardianapis.com${new URL(it.url).pathname}?api-key=${gkey()}&show-fields=body,byline`);
+          const f = j.response.content.fields || {}; if (f.body) html = (f.byline ? `<p><strong>${esc(f.byline)}</strong></p>` : '') + f.body;
+        } catch {}
+      }
     } else {
       html = `<p>${esc(it.summary)}</p><p>The full article is on ${esc(it.source)} — open it with the button below.</p>`;
     }
@@ -480,6 +502,17 @@ $('#searchBtn').addEventListener('click', () => { const f = $('#searchForm'); f.
 $('#searchForm').addEventListener('submit', e => { e.preventDefault(); const q = $('#q').value.trim(); if (q) { location.hash = ''; reset(state.cat, q); $('#q').blur(); } });
 $('#refreshBtn').addEventListener('click', () => { location.hash = ''; reset(state.q ? 'top' : state.cat); });
 $('#home').addEventListener('click', e => { e.preventDefault(); location.hash = ''; if (state.q) reset('top'); else scrollTo({ top: 0, behavior: 'smooth' }); });
+$('#setBtn').addEventListener('click', () => {
+  const k = store.get('gkey', '');
+  $('#panel').innerHTML = `<div class="grab"></div><div class="ph"><h3>Settings</h3><button class="icon" id="x" aria-label="Close"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+    <div class="sec"><h4>Guardian API key</h4>
+      <p class="ex" style="margin:0 0 10px">Status: ${guardianApiDown ? 'the key isn’t working right now, so Guardian headlines come from its RSS feed (shorter articles, no paging).' : k ? 'using your own key.' : 'using the shared test key, which is often over its limit.'}
+      Get a free key at <a class="more" style="margin:0" href="https://open-platform.theguardian.com/access/" target="_blank" rel="noopener">open-platform.theguardian.com</a>. It’s saved only in this browser.</p>
+      <form id="keyForm" style="display:flex;gap:8px"><input id="keyIn" value="${esc(k)}" placeholder="Paste your key" autocomplete="off" style="flex:1;font-size:16px;padding:11px 14px;border-radius:12px;border:1px solid var(--line);background:var(--soft);color:var(--ink)"><button class="cat" type="submit">Save</button></form>
+    </div>`;
+  $('#sheet').classList.add('on');
+  $('#keyForm').addEventListener('submit', e => { e.preventDefault(); store.set('gkey', $('#keyIn').value.trim()); guardianApiDown = false; closeSheet(); toast('Key saved'); location.hash = ''; reset(state.cat, state.q); });
+});
 $('#topBtn').addEventListener('click', () => scrollTo({ top: 0, behavior: 'smooth' }));
 addEventListener('hashchange', route);
 if (!CATS.some(c => c.k === state.cat)) state.cat = 'top';
