@@ -123,10 +123,11 @@ body.reading #reader{display:block}
 #pill.on{display:flex}
 #pill.dock{left:50%!important;transform:translateX(-50%);top:auto!important;bottom:calc(20px + env(safe-area-inset-bottom));padding:14px 24px;font-size:16px}
 ::highlight(lookup){background:color-mix(in srgb,var(--acc) 28%,transparent)}
-body.tapmode #body{touch-action:manipulation;-webkit-touch-callout:none}
+body.tapmode :is(#body,#reader h1,#reader .standfirst){touch-action:manipulation;-webkit-touch-callout:none}
 #sheet,.panel{overscroll-behavior:contain}
 .panel{transition:transform .2s}.panel.drag{transition:none}
 .form{font-size:13px;color:var(--mute);margin-top:2px}
+.chk{display:flex;flex-direction:column;padding:8px 0;border-bottom:1px solid var(--line);font-size:14px}.chk small{color:var(--mute)}#checkOut{margin-top:8px}
 #sheet{position:fixed;inset:0;z-index:50;display:none;background:rgb(0 0 0/.45);align-items:flex-end;justify-content:center}
 #sheet.on{display:flex}
 .panel{background:var(--card);width:100%;max-width:560px;max-height:82vh;overflow:auto;border-radius:18px 18px 0 0;padding:8px 20px calc(24px + env(safe-area-inset-bottom));animation:up .22s ease-out}
@@ -392,15 +393,28 @@ async function openReader(id) {
     <div id="body"><div class="skel"></div><div class="skel"></div></div>
     <a class="orig" href="${esc(it.url)}" target="_blank" rel="noopener">Read on ${esc(it.source.split(' · ')[0])} ↗</a>`;
   const here = '#read/' + encodeURIComponent(id);
-  let html = '', extra = '', needFull = false;
+  let { html, extra, needFull } = await firstText(it);
+  if (it.full) { html = it.full; needFull = false; }
+  if (!showBody(it, here, html, extra, needFull ? '<div class="hint" id="fullNote">Loading the full story…</div>' : '')) return;
+  if (!needFull) return;
+  if (isMedia(it.url)) {   // video and live pages have no article to pull
+    showBody(it, here, html, extra, `<div class="hint">This is a video or live page, so there’s no written article. Tap the button below to watch or follow it.</div>`); return;
+  }
+  const { html: full, log } = await fullText(it.url);
+  if (full) { it.full = full; showBody(it, here, full, extra, ''); }
+  else showBody(it, here, html, extra, `<div class="hint">Couldn’t fetch the full story this time. Tap the button below to read it on the site.<br><small>Tried: ${esc(log.join(' · '))}</small></div>`);
+}
+// What the source itself gives us. needFull = it's only a teaser, so the original page has to be fetched.
+async function firstText(it) {
+  let html = '', extra = '', needFull = false, via = 'feed';
   const byline = f => f.byline ? `<p><strong>${esc(f.byline)}</strong></p>` : '';
   try {
     if (it.src === 'guardian') {
       const j = await getJSON(`https://content.guardianapis.com/${it.raw}?api-key=${gkey()}&show-fields=body,byline`);
       const f = j.response.content.fields || {};
-      html = byline(f) + (f.body || '');
+      html = byline(f) + (f.body || ''); via = 'Guardian API';
     } else if (it.src === 'devto') {
-      html = (await getJSON('https://dev.to/api/articles/' + it.raw)).body_html;
+      html = (await getJSON('https://dev.to/api/articles/' + it.raw)).body_html; via = 'DEV API';
     } else if (it.src === 'hn') {
       const j = await getJSON('https://hn.algolia.com/api/v1/items/' + it.raw);
       html = j.text || '';
@@ -411,7 +425,7 @@ async function openReader(id) {
       if (/theguardian\.com/.test(it.url) && !guardianApiDown) {
         try {
           const j = await getJSON(`https://content.guardianapis.com${new URL(it.url).pathname}?api-key=${gkey()}&show-fields=body,byline`);
-          const f = j.response.content.fields || {}; if (f.body) html = byline(f) + f.body;
+          const f = j.response.content.fields || {}; if (f.body) { html = byline(f) + f.body; via = 'Guardian API'; }
         } catch {}
       }
     } else {
@@ -420,13 +434,9 @@ async function openReader(id) {
   } catch { html = `<p>${esc(it.summary || '')}</p>`; }
   // feeds that only carry a teaser: go and get the whole story from the original page
   if (it.src !== 'devto' && it.src !== 'hn' && wordCount(html) < 250) needFull = true;
-  if (it.full) { html = it.full; needFull = false; }
-  if (!showBody(it, here, html, extra, needFull ? '<div class="hint" id="fullNote">Loading the full story…</div>' : '')) return;
-  if (!needFull) return;
-  const full = await fullText(it.url);
-  if (full) { it.full = full; showBody(it, here, full, extra, ''); }
-  else showBody(it, here, html, extra, `<div class="hint">This site only shares a preview here. Tap the button below to read the whole story.</div>`);
+  return { html, extra, needFull, via };
 }
+const isMedia = url => { try { return /\/(videos?|av|live|sounds|iplayer|podcasts?)\//.test(new URL(url).pathname); } catch { return false; } };
 function showBody(it, here, html, extra, note) {
   if (location.hash !== here) return false;
   const body = $('#body'); body.innerHTML = clean(html) + note + clean(extra);
@@ -443,36 +453,66 @@ function showBody(it, here, html, extra, note) {
 /* ---------- FULL TEXT ---------- */
 // Most feeds only carry a teaser. For those, fetch the original web page and pull the story out of it
 // with Mozilla Readability (the engine behind Firefox Reader View). A browser isn't allowed to read other
-// sites' pages directly, so the page comes through free relay services; Jina Reader is the last resort.
+// sites' pages directly, so the page comes through free relay services. They're raced against each other
+// and the first one that returns a real article wins.
 const READABILITY = 'https://cdn.jsdelivr.net/npm/@mozilla/readability@0.5.0/+esm';
 const MARKED = 'https://cdn.jsdelivr.net/npm/marked@12.0.2/+esm';
+const enc = encodeURIComponent;
 const RELAYS = [
-  u => 'https://api.allorigins.win/raw?url=' + encodeURIComponent(u),
-  u => 'https://api.codetabs.com/v1/proxy/?quest=' + encodeURIComponent(u)
+  ['allorigins', u => 'https://api.allorigins.win/raw?url=' + enc(u)],
+  ['codetabs', u => 'https://api.codetabs.com/v1/proxy/?quest=' + enc(u)],
+  ['corsproxy', u => 'https://corsproxy.io/?url=' + enc(u)]
 ];
 const wordCount = h => strip(h).split(' ').filter(Boolean).length;
-async function fetchText(url, ms = 10000) {
-  const r = await fetch(url, { signal: AbortSignal.timeout(ms) }); if (!r.ok) throw new Error(r.status); return r.text();
+async function fetchText(url, ms = 15000) {
+  const r = await fetch(url, { signal: AbortSignal.timeout(ms) }); if (!r.ok) throw new Error('error ' + r.status); return r.text();
 }
 let readabilityLib;
+// BBC pages carry the whole story as data inside the page; read that first, it's cleaner than guessing from the layout
+function bbcText(doc) {
+  const data = doc.getElementById('__NEXT_DATA__'); if (!data) return '';
+  let out = '';
+  const walk = o => {
+    if (!o || typeof o !== 'object') return;
+    if (Array.isArray(o)) return o.forEach(walk);
+    if (o.type === 'subheadline' || o.type === 'crosshead') { const t = JSON.stringify(o.model || {}).match(/"text":"((?:[^"\\]|\\.)*)"/); if (t) out += `<h3>${esc(JSON.parse('"' + t[1] + '"'))}</h3>`; return; }
+    if (o.type === 'paragraph' && typeof o.model?.text === 'string') { out += `<p>${esc(o.model.text)}</p>`; return; }
+    Object.values(o).forEach(walk);
+  };
+  try { walk(JSON.parse(data.textContent)); } catch { return ''; }
+  return out;
+}
 async function extract(page, url) {
-  const { Readability } = await (readabilityLib ??= import(READABILITY));
   const doc = new DOMParser().parseFromString(page, 'text/html');
+  if (/(^|\.)bbc\.(com|co\.uk)$/.test(new URL(url).hostname)) { const h = bbcText(doc); if (wordCount(h) >= 80) return h; }
+  const { Readability } = await (readabilityLib ??= import(READABILITY));
   const base = doc.createElement('base'); base.href = url; doc.head.prepend(base);   // so relative images and links still work
   const a = new Readability(doc).parse();
-  if (!a || wordCount(a.content) < 120) throw new Error('too short');
+  if (!a || wordCount(a.content) < 80) throw new Error(/captcha|are you a robot|enable javascript|access denied/i.test(page) ? 'blocked by the site' : 'no article found');
   return a.content;
 }
+async function viaJina(url) {
+  let md = await fetchText('https://r.jina.ai/' + url, 25000);
+  if (md.includes('Markdown Content:')) md = md.slice(md.indexOf('Markdown Content:') + 17);
+  const { marked } = await import(MARKED);
+  const h = marked.parse(md);
+  if (wordCount(h) < 80) throw new Error('no article found');
+  return h;
+}
 async function fullText(url) {
-  try { return await Promise.any(RELAYS.map(async relay => extract(await fetchText(relay(url)), url))); } catch {}
-  try {
-    let md = await fetchText('https://r.jina.ai/' + url, 20000);
-    if (md.includes('Markdown Content:')) md = md.slice(md.indexOf('Markdown Content:') + 17);
-    const { marked } = await import(MARKED);
-    const h = marked.parse(md);
-    if (wordCount(h) >= 120) return h;
-  } catch {}
-  return '';
+  url = url.replace(/[?&]at_(medium|campaign)=[^&]*/g, '').replace(/\?$/, '');   // drop BBC's RSS tracking tags
+  const log = [];
+  const relays = RELAYS.map(([name, relay]) => fetchText(relay(url)).then(p => extract(p, url)).then(html => ({ html, via: name })).catch(e => { log.push(`${name}: ${why(e)}`); throw e; }));
+  // Jina's text is rougher, so it only joins if the relays haven't produced anything after 5 seconds
+  const jina = Promise.race([Promise.allSettled(relays), new Promise(r => setTimeout(r, 5000))])
+    .then(() => viaJina(url)).then(html => ({ html, via: 'Jina' })).catch(e => { log.push(`Jina: ${why(e)}`); throw e; });
+  const tries = [...relays, jina];
+  try { return { ...(await Promise.any(tries)), log }; } catch { return { html: '', via: '', log }; }
+}
+function why(e) {
+  if (e?.name === 'TimeoutError') return 'too slow';
+  if (e instanceof TypeError) return 'unreachable';
+  return e?.message || 'failed';
 }
 function closeReader() {
   document.body.classList.remove('reading'); speechSynthesis?.cancel(); hidePill();
@@ -520,11 +560,12 @@ const applyTapMode = () => document.body.classList.toggle('tapmode', tapMode);
 applyTapMode();
 const hintText = () => tapMode ? 'Tip: tap any word to see its meaning and a Wikipedia brief. To look up a phrase, press and drag to select it.'
                                : 'Tip: select any word or phrase in the story to see its meaning and a Wikipedia brief.';
+const LOOKABLE = '#body, #reader h1, #reader .standfirst';   // story text, headline and sub-headline
 function hidePill() { pill.classList.remove('on'); }
 function checkSel() {
   const s = getSelection(); const txt = (s?.toString() || '').trim().replace(/\s+/g, ' ');
-  const body = $('#body');
-  if (!txt || !body || !s.rangeCount || !body.contains(s.anchorNode) || txt.length > 60 || txt.split(' ').length > 5) { hidePill(); return; }
+  const inText = s?.anchorNode && (s.anchorNode.nodeType === 1 ? s.anchorNode : s.anchorNode.parentElement)?.closest(LOOKABLE);
+  if (!txt || !s.rangeCount || !inText || txt.length > 60 || txt.split(' ').length > 5) { hidePill(); return; }
   picked = txt.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
   if (!picked) return hidePill();
   pill.querySelector('span').textContent = 'Look up “' + (picked.length > 18 ? picked.slice(0, 17) + '…' : picked) + '”';
@@ -561,7 +602,7 @@ function wordAt(x, y) {
 }
 function markRange(r) { if (window.Highlight && CSS.highlights) CSS.highlights.set('lookup', new Highlight(r)); }
 document.addEventListener('click', e => {
-  if (!tapMode || !e.target.closest('#body') || e.target.closest('a, button, img, video')) return;
+  if (!tapMode || !e.target.closest(LOOKABLE) || e.target.closest('a, button, img, video')) return;
   if (String(getSelection()).trim()) return;   // they're selecting a phrase: leave it to the pill
   const hit = wordAt(e.clientX, e.clientY); if (!hit || !/\p{L}/u.test(hit.word)) return;
   markRange(hit.range); lookup(hit.word);
@@ -648,10 +689,34 @@ $('#setBtn').addEventListener('click', () => {
       <p class="ex" style="margin:0 0 10px">Status: ${guardianApiDown ? 'the key isn’t working right now, so Guardian headlines come from its RSS feed (shorter articles, no paging).' : k ? 'using your own key.' : 'using the shared test key, which is often over its limit.'}
       Get a free key at <a class="more" style="margin:0" href="https://open-platform.theguardian.com/access/" target="_blank" rel="noopener">open-platform.theguardian.com</a>. It’s saved only in this browser.</p>
       <form id="keyForm" style="display:flex;gap:8px"><input id="keyIn" value="${esc(k)}" placeholder="Paste your key" autocomplete="off" style="flex:1;font-size:16px;padding:11px 14px;border-radius:12px;border:1px solid var(--line);background:var(--soft);color:var(--ink)"><button class="cat" type="submit">Save</button></form>
+    </div>
+    <div class="sec"><h4>Full articles</h4>
+      <p class="ex" style="margin:0 0 10px">Opens the newest story from every source and checks that the whole article comes through. Takes up to a minute.</p>
+      <button class="cat" id="checkBtn" type="button">Check sources</button><div id="checkOut"></div>
     </div>`;
+  $('#checkBtn').addEventListener('click', checkSources);
   $('#sheet').classList.add('on');
   $('#keyForm').addEventListener('submit', e => { e.preventDefault(); store.set('gkey', $('#keyIn').value.trim()); guardianApiDown = false; closeSheet(); toast('Key saved'); location.hash = ''; reset(state.cat, state.q); });
 });
+async function checkSources() {
+  const btn = $('#checkBtn'), out = $('#checkOut'); btn.disabled = true; btn.textContent = 'Checking…';
+  const seen = new Set(), srcs = [];
+  CATS.forEach(c => (c.f || []).forEach(f => { if (!seen.has(f.label)) { seen.add(f.label); srcs.push(f); } }));
+  out.innerHTML = srcs.map((f, i) => `<div class="chk" id="chk${i}"><b>${esc(f.label)}</b><span>checking…</span></div>`).join('');
+  const row = (i, ok, text) => { const r = $('#chk' + i); if (r) r.querySelector('span').innerHTML = `${ok ? '✅' : '⚠️'} ${text}`; };
+  const one = async (f, i) => {
+    try {
+      const list = (await f(0)).filter(x => x.title);
+      const it = list.find(x => !isMedia(x.url)); if (!it) return row(i, false, 'only video or live pages right now');
+      let { html, needFull, via } = await firstText(it), log = [];
+      if (needFull) ({ html, via, log } = await fullText(it.url));
+      const n = html ? wordCount(html) : 0;
+      row(i, n >= 150, (n ? `${n} words via ${esc(via)}` + (n < 150 ? ' (short)' : '') : `no full text. ${esc(log.join(' · '))}`) + `<br><small>${esc(it.title)}</small>`);
+    } catch (e) { row(i, false, `feed didn’t load (${esc(describe(e))})`); }
+  };
+  for (let i = 0; i < srcs.length; i += 3) await Promise.all(srcs.slice(i, i + 3).map((f, k) => one(f, i + k)));   // 3 at a time, to stay under the free services' limits
+  btn.disabled = false; btn.textContent = 'Check again';
+}
 $('#topBtn').addEventListener('click', () => scrollTo({ top: 0, behavior: 'smooth' }));
 addEventListener('hashchange', route);
 if (!CATS.some(c => c.k === state.cat)) state.cat = 'top';
