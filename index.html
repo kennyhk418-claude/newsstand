@@ -74,6 +74,7 @@ main{max-width:820px;margin:auto;padding:12px 16px calc(80px + env(safe-area-ins
 .item.lead{grid-template-columns:minmax(0,1fr)}
 .item.lead .thumb{order:-1;width:100%;height:auto;aspect-ratio:16/9}
 .item.lead h2{font-size:26px;line-height:1.15}
+.item.read h2{color:var(--mute);font-weight:500}.item.read .thumb{opacity:.55}.item.read .src{color:var(--mute)}
 @media(min-width:640px){.item{grid-template-columns:minmax(0,1fr) 180px}.thumb{width:180px;height:120px}}
 .skel{height:112px;margin:16px 0;border-radius:10px;background:linear-gradient(90deg,var(--soft) 25%,var(--line) 50%,var(--soft) 75%);background-size:200% 100%;animation:sh 1.2s infinite}
 @keyframes sh{to{background-position:-200% 0}}
@@ -283,6 +284,7 @@ const CATS = [
 /* ---------- FEED with lazy loading ---------- */
 let state = { cat: store.get('cat', 'top'), busy: false, done: false, seen: new Set(), q: '', gen: 0, srcs: null, err: false, first: true };
 let saved = store.get('saved', []);
+let readIds = new Set(store.get('read', []));   // stories you've opened, greyed out on the front page
 saved.forEach(add);
 
 function renderCats() {
@@ -290,7 +292,7 @@ function renderCats() {
 }
 function card(it, lead) {
   const img = it.img ? `<img class="thumb" src="${esc(it.img)}" alt="" loading="lazy" onerror="this.closest('.item').classList.add('noimg');this.remove()">` : '';
-  return `<a class="item${lead && it.img ? ' lead' : ''}${it.img ? '' : ' noimg'}" href="#read/${encodeURIComponent(it.id)}">
+  return `<a class="item${lead && it.img ? ' lead' : ''}${it.img ? '' : ' noimg'}${readIds.has(it.id) ? ' read' : ''}" href="#read/${encodeURIComponent(it.id)}">
     <div><div class="meta"><span class="src">${esc(it.source)}</span><span>${esc(ago(it.time))}</span></div>
     <h2>${esc(it.title)}</h2>${it.summary ? `<p>${esc(it.summary)}</p>` : ''}</div>${img}</a>`;
 }
@@ -373,6 +375,8 @@ async function openReader(id) {
   if (!it) { location.hash = ''; return; }
   if (!document.body.classList.contains('reading')) listScroll = scrollY;
   document.body.classList.add('reading'); scrollTo(0, 0); speechSynthesis?.cancel();
+  if (!readIds.has(id)) { readIds.add(id); store.set('read', [...readIds].slice(-800)); }
+  document.querySelectorAll(`.item[href="#read/${CSS.escape(encodeURIComponent(id))}"]`).forEach(a => a.classList.add('read'));
   const isSaved = saved.some(s => s.id === id);
   $('#reader').innerHTML = `
     <div class="tools">
@@ -464,8 +468,8 @@ const RELAYS = [
   ['corsproxy', u => 'https://corsproxy.io/?url=' + enc(u)]
 ];
 const wordCount = h => strip(h).split(' ').filter(Boolean).length;
-async function fetchText(url, ms = 15000) {
-  const r = await fetch(url, { signal: AbortSignal.timeout(ms) }); if (!r.ok) throw new Error('error ' + r.status); return r.text();
+async function fetchText(url, ms = 15000, headers) {
+  const r = await fetch(url, { signal: AbortSignal.timeout(ms), headers }); if (!r.ok) throw new Error('error ' + r.status); return r.text();
 }
 let readabilityLib;
 // BBC pages carry the whole story as data inside the page; read that first, it's cleaner than guessing from the layout
@@ -488,16 +492,52 @@ async function extract(page, url) {
   const { Readability } = await (readabilityLib ??= import(READABILITY));
   const base = doc.createElement('base'); base.href = url; doc.head.prepend(base);   // so relative images and links still work
   const a = new Readability(doc).parse();
-  if (!a || wordCount(a.content) < 80) throw new Error(/captcha|are you a robot|enable javascript|access denied/i.test(page) ? 'blocked by the site' : 'no article found');
-  return a.content;
+  const h = a ? tidy(a.content) : '';
+  if (wordCount(h) < 80) throw new Error(/captcha|are you a robot|enable javascript|access denied/i.test(page) ? 'blocked by the site' : 'no article found');
+  return h;
 }
 async function viaJina(url) {
-  let md = await fetchText('https://r.jina.ai/' + url, 25000);
+  // ask Jina to leave out menus, headers and footers; if it won't take the extra request headers, ask plainly
+  const drop = { 'X-Remove-Selector': 'nav, header, footer, aside, [role=navigation], [data-testid*=navigation]' };
+  let md;
+  try { md = await fetchText('https://r.jina.ai/' + url, 25000, drop); }
+  catch (e) { if (!(e instanceof TypeError)) throw e; md = await fetchText('https://r.jina.ai/' + url, 25000); }
   if (md.includes('Markdown Content:')) md = md.slice(md.indexOf('Markdown Content:') + 17);
   const { marked } = await import(MARKED);
-  const h = marked.parse(md);
+  const h = tidy(marked.parse(md));
   if (wordCount(h) < 80) throw new Error('no article found');
   return h;
+}
+// Strip what isn't the story: site menus, lists of links, "Skip to content", and the
+// "More on this story / Top stories / Most read" sections that follow the article.
+const ENDINGS = /^(more on this story|related( topics| stories| content| internet links| links)?|top stories|most read|most popular|features|elsewhere on the bbc|you may also like|read more|more from .{1,30}|follow us.*|recommended|around the bbc|explore more|latest news|trending)$/i;
+function tidy(html) {
+  const d = new DOMParser().parseFromString('<div id="r">' + html + '</div>', 'text/html'), root = d.getElementById('r');
+  const top = n => { while (n && n.parentNode !== root) n = n.parentNode; return n; };
+  root.querySelectorAll('nav, header, footer, aside, [role=navigation], [role=banner], [role=contentinfo]').forEach(n => n.remove());
+  // menus: lists that are nearly all links
+  root.querySelectorAll('ul, ol').forEach(l => {
+    const t = l.textContent.trim().length, a = [...l.querySelectorAll('a')].reduce((n, x) => n + x.textContent.trim().length, 0);
+    if (t && a / t > 0.6) l.remove();
+  });
+  // lines that are just a short link or a picture link ("Skip to content", "Watch Live", the logo)
+  root.querySelectorAll('p').forEach(p => {
+    const txt = p.textContent.trim(), links = [...p.querySelectorAll('a')].map(a => a.textContent.trim()).join(' ').trim();
+    if (p.querySelector('a') && (txt === links || !txt) && txt.split(/\s+/).length < 10) p.remove();
+  });
+  // the story starts at its headline (already shown above), so drop everything before it
+  const h1 = root.querySelector('h1'), first = top(h1);
+  if (first && strip([...root.children].slice(0, [...root.children].indexOf(first)).map(n => n.outerHTML).join('')).split(' ').length < 400) {
+    while (first.previousSibling) first.previousSibling.remove();
+    first.remove();
+  }
+  // and ends where the "more stories" sections begin
+  const end = [...root.querySelectorAll('h2, h3, h4, h5, p > strong:only-child')].find(h => ENDINGS.test(h.textContent.trim()) && wordCount(root.innerHTML) > 150);
+  const last = top(end);
+  if (last) { while (last.nextSibling) last.nextSibling.remove(); last.remove(); }
+  // a trailing copyright line
+  [...root.querySelectorAll('p')].slice(-3).forEach(p => { if (/copyright|all rights reserved|©/i.test(p.textContent) && p.textContent.length < 200) p.remove(); });
+  return root.innerHTML;
 }
 async function fullText(url) {
   url = url.replace(/[?&]at_(medium|campaign)=[^&]*/g, '').replace(/\?$/, '');   // drop BBC's RSS tracking tags
