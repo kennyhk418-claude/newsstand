@@ -16,17 +16,20 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="application-name" content="Newsstand">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,500;6..72,700&family=Inter:wght@400;500;600&display=swap">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400..700&family=Inter:wght@400..700&family=Manrope:wght@400..700&family=Newsreader:opsz,wght@6..72,500;6..72,700&family=Plus+Jakarta+Sans:wght@400..700&family=Roboto:wght@400..700&display=swap">
 <style>
 /* VOICE: a calm, fast morning paper. IDEA: a newsstand rack — tabs are the shelves.
-   COLOUR: white / near-black, one newsprint red accent. TYPE: Newsreader headlines, Inter UI. */
+   COLOUR: white / near-black, one newsprint red accent. TYPE: Newsreader headlines, Inter UI (customizable). */
 :root{color-scheme:light dark;
   --bg:light-dark(#ffffff,#121212);--card:light-dark(#ffffff,#1b1b1b);--ink:light-dark(#141414,#ececec);
   --mute:light-dark(#666,#9a9a9a);--line:light-dark(#e6e6e6,#2c2c2c);--soft:light-dark(#f4f4f4,#222);
-  --acc:#d8232a;--fs:18px}
+  --acc:#d8232a;--fs:18px;
+  --ui-font:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;
+  --read-font:Newsreader,Georgia,serif}
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0}
-body{background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip;-webkit-tap-highlight-color:transparent}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 var(--ui-font);overflow-x:clip;-webkit-tap-highlight-color:transparent}
 a{color:inherit}
 button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
@@ -35,7 +38,7 @@ button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(-
 
 /* header */
 header{position:sticky;top:0;z-index:20;background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(10px);border-bottom:1px solid var(--line);padding-top:env(safe-area-inset-top)}
-.bar{display:flex;align-items:center;gap:8px;max-width:820px;margin:auto;padding:10px max(16px,env(safe-area-inset-left))}
+.bar{display:flex;align-items:center;gap:8px;max-width:820px;margin:auto;padding:10px max(16px,env(safe-area-inset-right)) 10px max(16px,env(safe-area-inset-left))}
 .logo{font:700 26px/1 Newsreader,Georgia,serif;letter-spacing:-.5px;margin-right:auto;text-decoration:none}
 .logo b{color:var(--acc)}
 .icon{width:44px;height:44px;display:grid;place-items:center;border-radius:50%}
@@ -44,10 +47,13 @@ header{position:sticky;top:0;z-index:20;background:color-mix(in srgb,var(--bg) 9
 .search{display:none;max-width:820px;margin:auto;padding:0 16px 10px}
 .search.on{display:flex;gap:8px}
 .search input{flex:1;font-size:16px;padding:11px 14px;border-radius:12px;border:1px solid var(--line);background:var(--soft);color:var(--ink)}
-.cats{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;max-width:820px;margin:auto;padding:0 16px 10px;scroll-snap-type:x proximity}
+.cats-wrap{display:flex;align-items:center;gap:6px;max-width:820px;margin:auto;padding:0 max(12px,env(safe-area-inset-right)) 10px max(16px,env(safe-area-inset-left))}
+.cats{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;flex:1;scroll-snap-type:x proximity;padding:2px 0;-webkit-overflow-scrolling:touch}
 .cats::-webkit-scrollbar{display:none}
-.cat{flex:none;scroll-snap-align:start;min-height:38px;padding:0 16px;border-radius:999px;border:1px solid var(--line);font-weight:500;font-size:14px;white-space:nowrap}
+.cat{flex:none;scroll-snap-align:start;min-height:40px;padding:0 16px;border-radius:999px;border:1px solid var(--line);font-weight:500;font-size:14px;white-space:nowrap}
 .cat[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.cat-edit{flex:none;width:40px;height:40px;border:1px solid var(--line);background:var(--bg)}
+.cat-edit svg{width:18px;height:18px}
 </style>
 </head>
 <body>
@@ -59,14 +65,17 @@ header{position:sticky;top:0;z-index:20;background:color-mix(in srgb,var(--bg) 9
     <button class="icon" id="refreshBtn" aria-label="Refresh"><svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg></button>
   </div>
   <form class="search" id="searchForm"><input id="q" type="search" placeholder="Search news…" autocomplete="off"><button class="cat" type="submit">Go</button></form>
-  <nav class="cats" id="cats" aria-label="Categories"></nav>
+  <div class="cats-wrap">
+    <nav class="cats" id="cats" aria-label="Categories"></nav>
+    <button class="icon cat-edit" id="editCatsBtn" aria-label="Customize categories" title="Customize categories"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/><circle cx="9" cy="7" r="2" fill="var(--bg)"/><circle cx="15" cy="12" r="2" fill="var(--bg)"/><circle cx="10" cy="17" r="2" fill="var(--bg)"/></svg></button>
+  </div>
 </header>
 
 <style>
-main{max-width:820px;margin:auto;padding:12px 16px calc(80px + env(safe-area-inset-bottom))}
+main{max-width:820px;margin:auto;padding:12px max(16px,env(safe-area-inset-right)) calc(80px + env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
 .item{display:grid;grid-template-columns:minmax(0,1fr) 112px;gap:14px;padding:16px 0;border-bottom:1px solid var(--line);text-decoration:none;cursor:pointer}
 .item.noimg{grid-template-columns:minmax(0,1fr)}
-.item h2{font:600 19px/1.25 Newsreader,Georgia,serif;margin:4px 0 6px;text-wrap:pretty}
+.item h2{font:600 19px/1.25 var(--read-font);margin:4px 0 6px;text-wrap:pretty;overflow-wrap:break-word}
 .item p{margin:0;color:var(--mute);font-size:14px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .meta{font-size:12.5px;color:var(--mute);display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center}
 .src{color:var(--acc);font-weight:600}
@@ -93,29 +102,31 @@ main{max-width:820px;margin:auto;padding:12px 16px calc(80px + env(safe-area-ins
 <button class="fab" id="topBtn" aria-label="Back to top"><svg viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></svg></button>
 
 <style>
-#reader{display:none;max-width:720px;margin:auto;padding:8px 16px calc(100px + env(safe-area-inset-bottom))}
-body.reading #list,body.reading .cats,body.reading .search,body.reading #topBtn{display:none!important}
+#reader{display:none;max-width:720px;margin:auto;padding:8px max(16px,env(safe-area-inset-right)) calc(100px + env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
+body.reading #list,body.reading .cats-wrap,body.reading .search,body.reading #topBtn{display:none!important}
 body.reading #reader{display:block}
 .tools{display:flex;align-items:center;gap:2px;position:sticky;top:calc(65px + env(safe-area-inset-top));background:var(--bg);z-index:5;border-bottom:1px solid var(--line);margin:0 -16px 0;padding:4px 8px}
 .tools .sp{flex:1}
+@media(max-width:360px){.tools .icon{width:38px;height:40px}}
 .icon.on svg{fill:var(--acc);stroke:var(--acc)}
 #tapBtn.on{background:color-mix(in srgb,var(--acc) 14%,transparent)}#tapBtn.on svg{fill:none}
 .tsz{font-weight:600;font-size:15px}
-#reader h1{font:700 clamp(28px,6vw,40px)/1.1 Newsreader,Georgia,serif;margin:18px 0 10px;text-wrap:balance;letter-spacing:-.3px}
+#reader h1{font:700 clamp(28px,6vw,40px)/1.1 var(--read-font);margin:18px 0 10px;text-wrap:balance;letter-spacing:-.3px;overflow-wrap:break-word}
 #reader .standfirst{font-size:18px;color:var(--mute);margin:0 0 12px}
 .hero{width:100%;border-radius:12px;margin:14px 0 4px;aspect-ratio:16/9;object-fit:cover;background:var(--soft)}
-#body{font:400 var(--fs)/1.7 Newsreader,Georgia,serif;overflow-wrap:break-word}
+#body{font:400 var(--fs)/1.7 var(--read-font);overflow-wrap:break-word}
+#body table{display:block;overflow-x:auto;max-width:100%}
 #body img,#body video,#body figure{max-width:100%;height:auto;border-radius:8px}
 #body figure{margin:18px 0}
-#body figcaption{font:13px/1.4 Inter,sans-serif;color:var(--mute);margin-top:6px}
+#body figcaption{font:13px/1.4 var(--ui-font);color:var(--mute);margin-top:6px}
 #body a{color:var(--acc)}
 #body blockquote{margin:16px 0;padding-left:14px;border-left:3px solid var(--acc);color:var(--mute)}
 #body pre{overflow-x:auto;background:var(--soft);padding:12px;border-radius:8px;font-size:14px}
 #body h2,#body h3{line-height:1.25}
-.comment{border-top:1px solid var(--line);padding:12px 0;font:15px/1.55 Inter,sans-serif}
+.comment{border-top:1px solid var(--line);padding:12px 0;font:15px/1.55 var(--ui-font)}
 .comment b{font-size:13px;color:var(--mute);display:block;margin-bottom:4px}
 .orig{display:flex;align-items:center;justify-content:center;gap:8px;margin:28px 0 8px;padding:14px;border-radius:12px;background:var(--ink);color:var(--bg);text-decoration:none;font-weight:600}
-.hint{font:13px Inter,sans-serif;color:var(--mute);background:var(--soft);border-radius:10px;padding:10px 12px;margin:16px 0}
+.hint{font:13px var(--ui-font);color:var(--mute);background:var(--soft);border-radius:10px;padding:10px 12px;margin:16px 0}
 </style>
 <article id="reader"></article>
 
@@ -131,12 +142,12 @@ body.tapmode :is(#body,#reader h1,#reader .standfirst){touch-action:manipulation
 .chk{display:flex;flex-direction:column;padding:8px 0;border-bottom:1px solid var(--line);font-size:14px}.chk small{color:var(--mute)}#checkOut{margin-top:8px}
 #sheet{position:fixed;inset:0;z-index:50;display:none;background:rgb(0 0 0/.45);align-items:flex-end;justify-content:center}
 #sheet.on{display:flex}
-.panel{background:var(--card);width:100%;max-width:560px;max-height:82vh;overflow:auto;border-radius:18px 18px 0 0;padding:8px 20px calc(24px + env(safe-area-inset-bottom));animation:up .22s ease-out}
+.panel{background:var(--card);width:100%;max-width:560px;max-height:82vh;overflow:auto;border-radius:18px 18px 0 0;padding:8px 16px calc(24px + env(safe-area-inset-bottom));animation:up .22s ease-out}
 @keyframes up{from{transform:translateY(40px);opacity:0}}
 @media(min-width:640px){#sheet{align-items:center}.panel{border-radius:18px}}
 .grab{width:40px;height:4px;border-radius:2px;background:var(--line);margin:4px auto 10px}
 .ph{display:flex;align-items:flex-start;gap:8px}
-.ph h3{font:700 28px/1.1 Newsreader,Georgia,serif;margin:6px 0 2px;flex:1;overflow-wrap:anywhere}
+.ph h3{font:700 28px/1.1 var(--read-font);margin:6px 0 2px;flex:1;overflow-wrap:anywhere}
 .phon{color:var(--mute);font-size:14px}
 .sec{border-top:1px solid var(--line);margin-top:14px;padding-top:12px}
 .sec h4{margin:0 0 8px;font-size:12px;color:var(--mute);font-weight:600;text-transform:none}
@@ -150,6 +161,42 @@ body.tapmode :is(#body,#reader h1,#reader .standfirst){touch-action:manipulation
 .more{display:inline-block;margin-top:10px;color:var(--acc);font-weight:600;font-size:14px}
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(24px + env(safe-area-inset-bottom));background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:999px;font-size:14px;z-index:60;opacity:0;transition:opacity .2s;pointer-events:none}
 .toast.on{opacity:1}
+/* category manager */
+.cat-mgr{display:flex;flex-direction:column;gap:6px;margin-top:8px}
+.cat-row{display:flex;align-items:center;gap:4px;padding:4px 6px;border:1px solid var(--line);border-radius:12px;background:var(--card);transition:background .15s,box-shadow .15s}
+.cat-row.dragging{background:var(--soft);box-shadow:0 8px 20px rgb(0 0 0/.18);position:relative;z-index:2;opacity:.92}
+.cat-row.off .cat-info{opacity:.45}
+.drag-handle{width:38px;height:44px;display:grid;place-items:center;color:var(--mute);touch-action:none;cursor:grab;flex:none;border-radius:8px}
+.drag-handle:active{cursor:grabbing;background:var(--soft)}
+.drag-handle svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round}
+.cat-info{flex:1;min-width:0}
+.cat-info b{display:block;font-size:15px;font-weight:600;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cat-info small{display:block;font-size:12px;color:var(--mute)}
+.icon.sm{width:34px;height:42px;color:var(--mute);font-size:15px}
+.icon.sm:disabled{opacity:.25;cursor:default;background:none}
+.sw{position:relative;display:inline-flex;align-items:center;min-height:44px;padding:6px 2px;cursor:pointer;flex:none}
+.sw input{position:absolute;opacity:0;width:1px;height:1px}
+.sw span{width:44px;height:26px;border-radius:999px;background:var(--line);position:relative;transition:background .18s}
+.sw span::after{content:'';position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:var(--bg);box-shadow:0 1px 3px rgb(0 0 0/.25);transition:transform .18s}
+.sw input:checked+span{background:var(--acc)}
+.sw input:checked+span::after{transform:translateX(18px)}
+.sw input:focus-visible+span{outline:2px solid var(--acc);outline-offset:2px}
+/* phrase context chips in lookup sheet */
+.ctx-wrap{margin-top:8px}
+.ctx-lbl{font-size:12px;color:var(--mute);margin-bottom:6px}
+.ctx{display:flex;flex-wrap:wrap;gap:6px}
+.ctx-chip{padding:7px 12px;border-radius:999px;border:1px solid var(--line);background:var(--soft);font-size:14px;line-height:1.2;min-height:38px;transition:background .12s,color .12s,border-color .12s}
+.ctx-chip.on{background:var(--acc);color:#fff;border-color:var(--acc);font-weight:600}
+/* font picker */
+.font-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+@media(max-width:360px){.font-grid{grid-template-columns:1fr}}
+.font-opt{text-align:left;padding:10px 12px;border-radius:12px;border:1px solid var(--line);background:var(--card);display:flex;flex-direction:column;gap:2px;min-height:58px}
+.font-opt[aria-pressed=true]{border-color:var(--acc);background:color-mix(in srgb,var(--acc) 10%,transparent)}
+.font-opt b{font-size:15px;font-weight:600;line-height:1.25}
+.font-opt span{font-size:12px;color:var(--mute)}
+.sec-h{display:flex;align-items:center;justify-content:space-between;margin:0 0 8px}
+.sec-h h4{margin:0}
+.link-btn{font-size:12px;color:var(--acc);font-weight:600;padding:4px 0}
 </style>
 <button id="pill" type="button"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span>Look up</span></button>
 <div id="sheet" role="dialog" aria-modal="true" aria-label="Word lookup"><div class="panel" id="panel"></div></div>
@@ -191,9 +238,18 @@ function clean(html) {
 }
 
 /* ---------- SOURCES (all free, CORS-enabled, no sign-up) ---------- */
+const enc = encodeURIComponent;
+const RELAYS = [
+  ['allorigins', u => 'https://api.allorigins.win/raw?url=' + enc(u)],
+  ['codetabs', u => 'https://api.codetabs.com/v1/proxy/?quest=' + enc(u)],
+  ['corsproxy', u => 'https://corsproxy.io/?url=' + enc(u)]
+];
+async function fetchText(url, ms = 15000, headers) {
+  const r = await fetch(url, { signal: AbortSignal.timeout(ms), headers }); if (!r.ok) throw new Error('error ' + r.status); return r.text();
+}
 const items = new Map();
 const add = it => (items.set(it.id, it), it);
-const named = (n, f) => (f.label = n, f);
+const named = (n, f, key) => (f.label = n, f.key = key || n, f);
 
 let guardianApiDown = false;
 const gkey = () => store.get('gkey', '') || DEFAULT_GUARDIAN_KEY;
@@ -218,20 +274,56 @@ function guardian(opts) {
     }
     if (!viaRss) throw new Error('429');
     return viaRss(page);
+  }, 'guardian:' + (opts.tag || opts.section || 'top'));
+}
+const isImgUrl = u => /\.(jpe?g|png|webp|avif|gif)(\?|$)/i.test(u || '');
+function parseFeedXml(xml, name) {
+  const doc = new DOMParser().parseFromString(xml, 'text/xml');
+  if (doc.querySelector('parsererror')) throw new Error('rss');
+  const entries = [...doc.querySelectorAll('item, entry')].slice(0, 12);
+  if (!entries.length) throw new Error('rss');
+  return entries.map((el, idx) => {
+    const title = (el.querySelector('title')?.textContent || '').trim();
+    const link = (el.querySelector('link')?.textContent || '').trim()
+      || [...el.querySelectorAll('link')].find(l => !l.getAttribute('rel') || l.getAttribute('rel') === 'alternate')?.getAttribute('href')
+      || el.querySelector('link')?.getAttribute('href') || '';
+    const guid = (el.querySelector('guid, id')?.textContent || '').trim() || link || `${name}:${title}:${idx}`;
+    const pub = (el.querySelector('pubDate, published, updated')?.textContent || el.getElementsByTagNameNS('*', 'date')[0]?.textContent || '').trim();
+    const desc = el.querySelector('description, summary')?.textContent || '';
+    const contentNode = el.getElementsByTagNameNS('*', 'encoded')[0] || el.querySelector('content');
+    const content = contentNode ? (contentNode.children.length ? contentNode.innerHTML : contentNode.textContent) : desc;
+    const encUrl = el.querySelector('enclosure[type^="image"]')?.getAttribute('url')
+      || [...el.querySelectorAll('enclosure[url]')].map(e => e.getAttribute('url')).find(isImgUrl);
+    const mediaContent = [...el.getElementsByTagNameNS('*', 'content')].find(n => (n.getAttribute('medium') === 'image' || isImgUrl(n.getAttribute('url'))));
+    const img = encUrl
+      || el.getElementsByTagNameNS('*', 'thumbnail')[0]?.getAttribute('url')
+      || mediaContent?.getAttribute('url')
+      || firstImg(content) || firstImg(desc);
+    return add({
+      id: 'r:' + guid, src: 'rss', source: name, title, url: link,
+      img: img || '', summary: strip(desc || content).slice(0, 220), time: parseDate(pub), html: content || desc
+    });
   });
 }
 function rss(feed, name) {
-  // RSS feeds don't allow browser requests directly, so they pass through rss2json's free tier (no key; ~10 latest items).
+  // Try rss2json first; if it rate-limits or fails, fetch the raw RSS/Atom XML through the CORS relays.
   return named(name, async page => {
     if (page > 0) return [];
-    const j = await getJSON('https://api.rss2json.com/v1/api.json?rss_url=' + encodeURIComponent(feed));
-    if (j.status !== 'ok') throw new Error('rss');
-    return j.items.map(r => add({
-      id: 'r:' + (r.guid || r.link), src: 'rss', source: name, title: r.title, url: r.link,
-      img: r.thumbnail || r.enclosure?.link || firstImg(r.content) || firstImg(r.description),
-      summary: strip(r.description).slice(0, 220), time: parseDate(r.pubDate), html: r.content || r.description
-    }));
-  });
+    try {
+      const j = await getJSON('https://api.rss2json.com/v1/api.json?rss_url=' + enc(feed));
+      if (j.status === 'ok' && Array.isArray(j.items)) {
+        return j.items.map((r, idx) => {
+          const encLink = r.enclosure?.link && (!r.enclosure.type || /^image\//i.test(r.enclosure.type)) && !/\.(mp3|mp4|m4a|wav|ogg)(\?|$)/i.test(r.enclosure.link) ? r.enclosure.link : '';
+          return add({
+            id: 'r:' + (r.guid || r.link || `${name}:${r.title}:${idx}`), src: 'rss', source: name, title: r.title, url: r.link,
+            img: r.thumbnail || encLink || firstImg(r.content) || firstImg(r.description),
+            summary: strip(r.description).slice(0, 220), time: parseDate(r.pubDate), html: r.content || r.description
+          });
+        });
+      }
+    } catch {}
+    return Promise.any(RELAYS.map(([, relay]) => fetchText(relay(feed), 10000).then(xml => parseFeedXml(xml, name))));
+  }, 'rss:' + feed);
 }
 function spaceflight(q) {
   return named('Spaceflight News', async page => {
@@ -267,19 +359,108 @@ function hn(q) {
 }
 
 const CATS = [
-  { k: 'top', n: 'Top', f: [guardian({ size: 7 }), rss('https://feeds.bbci.co.uk/news/rss.xml', 'BBC News'), rss('https://feeds.npr.org/1001/rss.xml', 'NPR')] },
-  { k: 'world', n: 'World', f: [guardian({ section: 'world', size: 8 }), rss('https://www.aljazeera.com/xml/rss/all.xml', 'Al Jazeera')] },
-  { k: 'asia', n: 'Asia', f: [guardian({ tag: 'world/asia-pacific', size: 8 }), rss('https://feeds.bbci.co.uk/news/world/asia/rss.xml', 'BBC Asia'), rss('https://rthk.hk/rthk/news/rss/e_expressnews_elocal.xml', 'RTHK')] },
-  { k: 'business', n: 'Business', f: [guardian({ section: 'business', size: 8 }), rss('https://feeds.bbci.co.uk/news/business/rss.xml', 'BBC Business')] },
-  { k: 'tech', n: 'Tech', f: [guardian({ section: 'technology', size: 6 }), hn()] },
-  { k: 'science', n: 'Science', f: [guardian({ section: 'science', size: 7 }), spaceflight()] },
-  { k: 'space', n: 'Space', f: [spaceflight()] },
+  { k: 'top', n: 'Top', f: [
+    rss('https://feeds.npr.org/1001/rss.xml', 'NPR'),
+    rss('https://www.pbs.org/newshour/feeds/rss/headlines', 'PBS NewsHour'),
+    rss('https://www.cbsnews.com/latest/rss/main', 'CBS News'),
+    rss('https://feeds.nbcnews.com/nbcnews/public/news', 'NBC News'),
+    guardian({ size: 5 }),
+    rss('https://feeds.bbci.co.uk/news/rss.xml', 'BBC News')
+  ] },
+  { k: 'us', n: 'US', f: [
+    rss('https://feeds.npr.org/1003/rss.xml', 'NPR National'),
+    rss('https://www.pbs.org/newshour/feeds/rss/nation', 'PBS NewsHour'),
+    rss('https://www.cbsnews.com/latest/rss/us', 'CBS News'),
+    rss('https://feeds.nbcnews.com/nbcnews/public/us', 'NBC News'),
+    rss('https://www.propublica.org/feeds/propublica/main', 'ProPublica')
+  ] },
+  { k: 'politics', n: 'Politics', f: [
+    rss('https://www.pbs.org/newshour/feeds/rss/politics', 'PBS Politics'),
+    rss('https://www.cbsnews.com/latest/rss/politics', 'CBS Politics'),
+    rss('https://feeds.nbcnews.com/nbcnews/public/politics', 'NBC Politics'),
+    rss('https://www.propublica.org/feeds/propublica/main', 'ProPublica')
+  ] },
+  { k: 'world', n: 'World', f: [
+    rss('https://feeds.npr.org/1004/rss.xml', 'NPR World'),
+    rss('https://www.pbs.org/newshour/feeds/rss/world', 'PBS World'),
+    rss('https://www.cbsnews.com/latest/rss/world', 'CBS World'),
+    guardian({ section: 'world', size: 6 }),
+    rss('https://www.aljazeera.com/xml/rss/all.xml', 'Al Jazeera')
+  ] },
+  { k: 'asia', n: 'Asia', f: [
+    guardian({ tag: 'world/asia-pacific', size: 8 }),
+    rss('https://feeds.bbci.co.uk/news/world/asia/rss.xml', 'BBC Asia'),
+    rss('https://rthk.hk/rthk/news/rss/e_expressnews_elocal.xml', 'RTHK')
+  ] },
+  { k: 'business', n: 'Business', f: [
+    rss('https://feeds.npr.org/1006/rss.xml', 'NPR Business'),
+    rss('https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=10001147', 'CNBC'),
+    rss('https://feeds.nbcnews.com/nbcnews/public/business', 'NBC Business'),
+    guardian({ section: 'business', size: 6 }),
+    rss('https://feeds.bbci.co.uk/news/business/rss.xml', 'BBC Business')
+  ] },
+  { k: 'tech', n: 'Tech', f: [
+    rss('https://feeds.arstechnica.com/arstechnica/index', 'Ars Technica'),
+    rss('https://techcrunch.com/feed/', 'TechCrunch'),
+    rss('https://www.theverge.com/rss/index.xml', 'The Verge'),
+    rss('https://feeds.npr.org/1019/rss.xml', 'NPR Tech'),
+    hn(),
+    guardian({ section: 'technology', size: 5 })
+  ] },
+  { k: 'science', n: 'Science', f: [
+    rss('https://feeds.npr.org/1007/rss.xml', 'NPR Science'),
+    rss('https://www.pbs.org/newshour/feeds/rss/science', 'PBS Science'),
+    rss('https://api.quantamagazine.org/feed/', 'Quanta Magazine'),
+    spaceflight(),
+    guardian({ section: 'science', size: 6 })
+  ] },
+  { k: 'space', n: 'Space', f: [
+    spaceflight(),
+    rss('https://www.nasa.gov/news-release/feed/', 'NASA')
+  ] },
   { k: 'dev', n: 'Developers', f: [devto()] },
-  { k: 'sport', n: 'Sport', f: [guardian({ section: 'sport' })] },
-  { k: 'culture', n: 'Culture', f: [guardian({ section: 'culture' })] },
-  { k: 'env', n: 'Environment', f: [guardian({ section: 'environment' })] },
+  { k: 'sport', n: 'Sport', f: [
+    rss('https://www.espn.com/espn/rss/news', 'ESPN'),
+    guardian({ section: 'sport' })
+  ] },
+  { k: 'culture', n: 'Culture', f: [
+    rss('https://feeds.npr.org/1008/rss.xml', 'NPR Culture'),
+    rss('https://www.smithsonianmag.com/rss/latest-articles/', 'Smithsonian'),
+    rss('https://www.cbsnews.com/latest/rss/entertainment', 'CBS Entertainment'),
+    guardian({ section: 'culture' })
+  ] },
+  { k: 'env', n: 'Environment', f: [
+    rss('https://feeds.npr.org/1167/rss.xml', 'NPR Climate'),
+    rss('https://grist.org/feed/', 'Grist'),
+    rss('https://insideclimatenews.org/feed', 'Inside Climate News'),
+    guardian({ section: 'environment' })
+  ] },
   { k: 'saved', n: 'Saved', f: null }
 ];
+
+/* ---------- CATEGORY PREFS (order + visibility) ---------- */
+const defaultCatOrder = () => CATS.map(c => c.k);
+function loadCatPrefs() {
+  const raw = store.get('catPrefs', null);
+  const allKeys = defaultCatOrder();
+  if (!raw || !Array.isArray(raw.order)) return { order: allKeys, hidden: [] };
+  const known = new Set(allKeys);
+  const order = raw.order.filter((k, i, a) => known.has(k) && a.indexOf(k) === i);
+  allKeys.forEach(k => {
+    if (!order.includes(k)) {
+      const savedIdx = order.indexOf('saved');
+      if (savedIdx >= 0) order.splice(savedIdx, 0, k);
+      else order.push(k);
+    }
+  });
+  const hidden = Array.isArray(raw.hidden) ? raw.hidden.filter((k, i, a) => known.has(k) && a.indexOf(k) === i) : [];
+  if (order.every(k => hidden.includes(k))) hidden.length = 0;
+  return { order, hidden };
+}
+let catPrefs = loadCatPrefs();
+const saveCatPrefs = () => store.set('catPrefs', catPrefs);
+const orderedCats = () => { const m = new Map(CATS.map(c => [c.k, c])); return catPrefs.order.map(k => m.get(k)).filter(Boolean); };
+const visibleCats = () => { const h = new Set(catPrefs.hidden); return orderedCats().filter(c => !h.has(c.k)); };
 
 /* ---------- FEED with lazy loading ---------- */
 let state = { cat: store.get('cat', 'top'), busy: false, done: false, seen: new Set(), q: '', gen: 0, srcs: null, err: false, first: true };
@@ -288,7 +469,7 @@ let readIds = new Set(store.get('read', []));   // stories you've opened, greyed
 saved.forEach(add);
 
 function renderCats() {
-  $('#cats').innerHTML = CATS.map(c => `<button class="cat" data-k="${c.k}" aria-pressed="${!state.q && c.k === state.cat}">${c.n}${c.k === 'saved' && saved.length ? ' · ' + saved.length : ''}</button>`).join('');
+  $('#cats').innerHTML = visibleCats().map(c => `<button class="cat" data-k="${c.k}" aria-pressed="${!state.q && c.k === state.cat}">${c.n}${c.k === 'saved' && saved.length ? ' · ' + saved.length : ''}</button>`).join('');
 }
 function card(it, lead) {
   const img = it.img ? `<img class="thumb" src="${esc(it.img)}" alt="" loading="lazy" onerror="this.closest('.item').classList.add('noimg');this.remove()">` : '';
@@ -342,6 +523,10 @@ async function loadMore() {
   if (document.documentElement.scrollHeight <= innerHeight + 200) loadMore();   // keep filling a short screen
 }
 function describe(e) {
+  if (typeof AggregateError !== 'undefined' && e instanceof AggregateError) {
+    if (e.errors.some(x => x instanceof TypeError)) return 'blocked or offline';
+    return e.errors[0] ? describe(e.errors[0]) : 'unavailable';
+  }
   if (e instanceof TypeError) return 'blocked or offline';
   if (String(e?.message) === '429') return 'rate-limited';
   if (/^\d+$/.test(e?.message)) return 'error ' + e.message;
@@ -356,6 +541,12 @@ function errorNote(broken, none) {
     <br><button id="retry">Try again</button></div>`;
 }
 function reset(cat, q = '') {
+  const vis = visibleCats();
+  if (!q && !vis.some(c => c.k === cat)) cat = vis[0]?.k || 'top';
+  if (document.body.classList.contains('reading')) {
+    document.body.classList.remove('reading'); speechSynthesis?.cancel(); hidePill();
+  }
+  listScroll = 0;
   state = { cat, busy: false, done: false, seen: new Set(), q, gen: state.gen + 1, srcs: null, err: false, first: true };
   if (!q) store.set('cat', cat);
   $('#feed').innerHTML = ''; renderCats(); scrollTo(0, 0); loadMore();
@@ -368,11 +559,35 @@ io.observe($('#sentinel'));
 let fs = store.get('fs', 18);
 const applyFs = () => document.documentElement.style.setProperty('--fs', fs + 'px');
 applyFs();
-let listScroll = 0;
+
+const FONTS = [
+  { k: 'inter', n: 'Inter', d: 'Crisp & neutral', f: 'Inter, system-ui, -apple-system, sans-serif' },
+  { k: 'roboto', n: 'Roboto', d: 'Clean & familiar', f: 'Roboto, system-ui, -apple-system, sans-serif' },
+  { k: 'jakarta', n: 'Plus Jakarta Sans', d: 'Modern geometric', f: '"Plus Jakarta Sans", system-ui, -apple-system, sans-serif' },
+  { k: 'dm', n: 'DM Sans', d: 'Editorial & airy', f: '"DM Sans", system-ui, -apple-system, sans-serif' },
+  { k: 'manrope', n: 'Manrope', d: 'Sharp & contemporary', f: 'Manrope, system-ui, -apple-system, sans-serif' }
+];
+let curFont = store.get('font', '');
+function applyFont(k) {
+  curFont = FONTS.some(x => x.k === k) ? k : '';
+  const hit = FONTS.find(x => x.k === curFont);
+  const root = document.documentElement.style;
+  if (hit) {
+    root.setProperty('--ui-font', hit.f);
+    root.setProperty('--read-font', hit.f);
+  } else {
+    root.setProperty('--ui-font', 'Inter, system-ui, -apple-system, "Segoe UI", sans-serif');
+    root.setProperty('--read-font', 'Newsreader, Georgia, serif');
+  }
+}
+applyFont(curFont);
+let listScroll = 0, readGen = 0;
 
 async function openReader(id) {
   const it = items.get(id);
   if (!it) { location.hash = ''; return; }
+  const rgen = ++readGen;
+  closeSheet();
   if (!document.body.classList.contains('reading')) listScroll = scrollY;
   document.body.classList.add('reading'); scrollTo(0, 0); speechSynthesis?.cancel();
   if (!readIds.has(id)) { readIds.add(id); store.set('read', [...readIds].slice(-800)); }
@@ -398,6 +613,7 @@ async function openReader(id) {
     <a class="orig" href="${esc(it.url)}" target="_blank" rel="noopener">Read on ${esc(it.source.split(' · ')[0])} ↗</a>`;
   const here = '#read/' + encodeURIComponent(id);
   let { html, extra, needFull } = await firstText(it);
+  if (rgen !== readGen) return;
   if (it.full) { html = it.full; needFull = false; }
   if (!showBody(it, here, html, extra, needFull ? '<div class="hint" id="fullNote">Loading the full story…</div>' : '')) return;
   if (!needFull) return;
@@ -405,6 +621,7 @@ async function openReader(id) {
     showBody(it, here, html, extra, `<div class="hint">This is a video or live page, so there’s no written article. Tap the button below to watch or follow it.</div>`); return;
   }
   const { html: full, log } = await fullText(it.url);
+  if (rgen !== readGen) return;
   if (full) { it.full = full; showBody(it, here, full, extra, ''); }
   else showBody(it, here, html, extra, `<div class="hint">Couldn’t fetch the full story this time. Tap the button below to read it on the site.<br><small>Tried: ${esc(log.join(' · '))}</small></div>`);
 }
@@ -461,16 +678,7 @@ function showBody(it, here, html, extra, note) {
 // and the first one that returns a real article wins.
 const READABILITY = 'https://cdn.jsdelivr.net/npm/@mozilla/readability@0.5.0/+esm';
 const MARKED = 'https://cdn.jsdelivr.net/npm/marked@12.0.2/+esm';
-const enc = encodeURIComponent;
-const RELAYS = [
-  ['allorigins', u => 'https://api.allorigins.win/raw?url=' + enc(u)],
-  ['codetabs', u => 'https://api.codetabs.com/v1/proxy/?quest=' + enc(u)],
-  ['corsproxy', u => 'https://corsproxy.io/?url=' + enc(u)]
-];
 const wordCount = h => strip(h).split(' ').filter(Boolean).length;
-async function fetchText(url, ms = 15000, headers) {
-  const r = await fetch(url, { signal: AbortSignal.timeout(ms), headers }); if (!r.ok) throw new Error('error ' + r.status); return r.text();
-}
 let readabilityLib;
 // BBC pages carry the whole story as data inside the page; read that first, it's cleaner than guessing from the layout
 function bbcText(doc) {
@@ -598,15 +806,16 @@ const touch = matchMedia('(pointer:coarse)').matches;
 let tapMode = store.get('tapMode', touch);
 const applyTapMode = () => document.body.classList.toggle('tapmode', tapMode);
 applyTapMode();
-const hintText = () => tapMode ? 'Tip: tap any word to see its meaning and a Wikipedia brief. To look up a phrase, press and drag to select it.'
+const hintText = () => tapMode ? 'Tip: tap any word or name to look it up, then tap nearby words in the popup to expand or narrow the phrase.'
                                : 'Tip: select any word or phrase in the story to see its meaning and a Wikipedia brief.';
 const LOOKABLE = '#body, #reader h1, #reader .standfirst';   // story text, headline and sub-headline
 function hidePill() { pill.classList.remove('on'); }
 function checkSel() {
+  if ($('#sheet').classList.contains('on')) return hidePill();
   const s = getSelection(); const txt = (s?.toString() || '').trim().replace(/\s+/g, ' ');
   const inText = s?.anchorNode && (s.anchorNode.nodeType === 1 ? s.anchorNode : s.anchorNode.parentElement)?.closest(LOOKABLE);
-  if (!txt || !s.rangeCount || !inText || txt.length > 60 || txt.split(' ').length > 5) { hidePill(); return; }
-  picked = txt.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
+  if (!txt || !s.rangeCount || !inText || txt.length > 80 || txt.split(' ').length > 8) { hidePill(); return; }
+  picked = txt.replace(/['’]s$/i, '').replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
   if (!picked) return hidePill();
   pill.querySelector('span').textContent = 'Look up “' + (picked.length > 18 ? picked.slice(0, 17) + '…' : picked) + '”';
   pill.classList.add('on');
@@ -614,7 +823,8 @@ function checkSel() {
   pill.classList.remove('dock');
   const r = s.getRangeAt(0).getBoundingClientRect();
   const x = Math.min(innerWidth - pill.offsetWidth - 8, Math.max(8, r.left + r.width / 2 - pill.offsetWidth / 2));
-  const y = r.top - pill.offsetHeight - 10 < 70 ? r.bottom + 10 : r.top - pill.offsetHeight - 10;
+  const rawY = r.top - pill.offsetHeight - 10 < 70 ? r.bottom + 10 : r.top - pill.offsetHeight - 10;
+  const y = Math.min(innerHeight - pill.offsetHeight - 8, Math.max(8, rawY));
   pill.style.left = x + 'px'; pill.style.top = y + 'px';
 }
 let selT; document.addEventListener('selectionchange', () => { clearTimeout(selT); selT = setTimeout(checkSel, 220); });
@@ -622,30 +832,134 @@ addEventListener('scroll', () => { if (pill.classList.contains('on') && !touch) 
 pill.addEventListener('pointerdown', e => e.preventDefault());
 pill.addEventListener('click', () => { hidePill(); const s = getSelection(); if (s.rangeCount) markRange(s.getRangeAt(0).cloneRange()); s.removeAllRanges(); lookup(picked); });
 
-// the word under a finger tap
-function wordAt(x, y) {
-  let node, off;
+// Multi-word aware tap target & smart proper-noun phrase detection
+const TITLES = new Set(['president', 'former', 'senator', 'sen', 'rep', 'governor', 'gov', 'mayor', 'mr', 'mrs', 'ms', 'dr', 'prof', 'ceo', 'judge', 'secretary', 'chairman', 'chair', 'speaker', 'director', 'chief']);
+const STARTERS = new Set(['the', 'a', 'an', 'in', 'on', 'at', 'by', 'for', 'to', 'from', 'with', 'as', 'and', 'but', 'or', 'nor', 'yet', 'so', 'if', 'when', 'while', 'after', 'before', 'since', 'although', 'though', 'because', 'however', 'meanwhile', 'later', 'earlier', 'today', 'yesterday', 'tomorrow', 'here', 'there', 'now', 'then', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday']);
+const CONNECTORS = new Set(['of', 'de', 'la', 'del', 'du', 'van', 'von', 'der']);
+
+function tokenizeBlock(block) {
+  const segments = [];
+  let fullText = '';
+  const BLOCKS = new Set(['BR', 'P', 'DIV', 'LI', 'BLOCKQUOTE', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'TR', 'TD', 'TH', 'FIGCAPTION']);
+  const walk = el => {
+    for (const child of el.childNodes) {
+      if (child.nodeType === 3) {
+        const len = child.data.length;
+        if (len) { segments.push({ node: child, start: fullText.length, end: fullText.length + len }); fullText += child.data; }
+      } else if (child.nodeType === 1) {
+        if (child.matches('button, script, style')) continue;
+        const isBlk = BLOCKS.has(child.tagName);
+        if (isBlk && fullText && !/\s$/.test(fullText)) fullText += ' ';
+        if (child.tagName !== 'BR') walk(child);
+        if (isBlk && fullText && !/\s$/.test(fullText)) fullText += ' ';
+      }
+    }
+  };
+  walk(block);
+  const posStart = idx => {
+    for (const s of segments) if (idx >= s.start && idx < s.end) return { node: s.node, offset: idx - s.start };
+    return null;
+  };
+  const posEnd = idx => {
+    for (const s of segments) if (idx > s.start && idx <= s.end) return { node: s.node, offset: idx - s.start };
+    return null;
+  };
+  const tokens = [];
+  const re = /[\p{L}\p{N}]+(?:\.[\p{L}\p{N}]+)+\.?(?:['’]s)?|[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*/gu;
+  let m;
+  while ((m = re.exec(fullText))) {
+    const raw = m[0];
+    const hasPoss = /['’]s$/i.test(raw);
+    const clean = raw.replace(/['’]s$/i, '').replace(/['’]+$/, '');
+    if (!clean) continue;
+    tokens.push({ raw, clean, lower: clean.toLowerCase(), hasPoss, start: m.index, end: m.index + raw.length });
+  }
+  const rangeFor = (a, b) => {
+    const s = posStart(tokens[a].start), e = posEnd(tokens[b].end);
+    if (!s || !e) return null;
+    const r = document.createRange(); r.setStart(s.node, s.offset); r.setEnd(e.node, e.offset); return r;
+  };
+  return { segments, fullText, tokens, rangeFor };
+}
+function detectPhrase(tokens, fullText, hitIdx) {
+  const t = tokens[hitIdx];
+  const isCap = tok => /^\p{Lu}/u.test(tok.clean) && /\p{L}/u.test(tok.clean);
+  if (!isCap(t) || TITLES.has(t.lower) || STARTERS.has(t.lower)) return [hitIdx, hitIdx];
+  const cleanGap = (i, j) => /^\s+$/.test(fullText.slice(tokens[i].end, tokens[j].start));
+  const canStep = (i, dir) => {
+    const j = i + dir;
+    if (j < 0 || j >= tokens.length) return false;
+    const left = dir < 0 ? j : i, right = dir < 0 ? i : j;
+    if (tokens[left].hasPoss || !cleanGap(left, right)) return false;
+    return true;
+  };
+  let a = hitIdx, b = hitIdx;
+  // Expand left across capitalized words (or "of" / "of the" connectors)
+  while (b - a < 4) {
+    if (canStep(a, -1) && isCap(tokens[a - 1]) && !TITLES.has(tokens[a - 1].lower) && !STARTERS.has(tokens[a - 1].lower)) { a--; continue; }
+    if (a >= 2 && canStep(a, -1) && CONNECTORS.has(tokens[a - 1].lower) && canStep(a - 1, -1) && isCap(tokens[a - 2]) && !TITLES.has(tokens[a - 2].lower) && !STARTERS.has(tokens[a - 2].lower)) { a -= 2; continue; }
+    if (a >= 3 && canStep(a, -1) && tokens[a - 1].lower === 'the' && canStep(a - 1, -1) && tokens[a - 2].lower === 'of' && canStep(a - 2, -1) && isCap(tokens[a - 3]) && !TITLES.has(tokens[a - 3].lower) && !STARTERS.has(tokens[a - 3].lower)) { a -= 3; continue; }
+    break;
+  }
+  // Expand right across capitalized words (or "of" / "of the" connectors)
+  while (b - a < 4) {
+    if (canStep(b, 1) && isCap(tokens[b + 1]) && !TITLES.has(tokens[b + 1].lower) && !STARTERS.has(tokens[b + 1].lower)) { b++; continue; }
+    if (b + 2 < tokens.length && canStep(b, 1) && CONNECTORS.has(tokens[b + 1].lower) && canStep(b + 1, 1) && isCap(tokens[b + 2]) && !TITLES.has(tokens[b + 2].lower) && !STARTERS.has(tokens[b + 2].lower)) { b += 2; continue; }
+    if (b + 3 < tokens.length && canStep(b, 1) && tokens[b + 1].lower === 'of' && canStep(b + 1, 1) && tokens[b + 2].lower === 'the' && canStep(b + 2, 1) && isCap(tokens[b + 3]) && !TITLES.has(tokens[b + 3].lower) && !STARTERS.has(tokens[b + 3].lower)) { b += 3; continue; }
+    break;
+  }
+  while (a < hitIdx && (STARTERS.has(tokens[a].lower) || TITLES.has(tokens[a].lower) || CONNECTORS.has(tokens[a].lower))) a++;
+  while (b > hitIdx && (STARTERS.has(tokens[b].lower) || CONNECTORS.has(tokens[b].lower) || tokens[b].lower === 'the')) b--;
+  return [a, b];
+}
+function phraseText(tokens, fullText, a, b) {
+  let out = '';
+  for (let i = a; i <= b; i++) {
+    if (i > a) {
+      const gap = fullText.slice(tokens[i - 1].end, tokens[i].start);
+      out += /^[-–—]$/.test(gap.trim()) ? gap.trim() : ' ';
+    }
+    out += i === b ? tokens[i].clean : tokens[i].raw;
+  }
+  return out.replace(/^[^\p{L}\p{N}]+/gu, '').replace(/[,;:!?'"’”)\]]+$/g, '').trim();
+}
+function tapContextAt(x, y) {
+  let node, off = 0;
   if (document.caretPositionFromPoint) { const p = document.caretPositionFromPoint(x, y); if (p) { node = p.offsetNode; off = p.offset; } }
   else if (document.caretRangeFromPoint) { const r = document.caretRangeFromPoint(x, y); if (r) { node = r.startContainer; off = r.startOffset; } }
-  if (!node || node.nodeType !== 3) return null;
-  const t = node.data, w = c => /[\p{L}\p{N}'’-]/u.test(c || '');
-  let a = off, b = off;
-  while (a > 0 && w(t[a - 1])) a--;
-  while (b < t.length && w(t[b])) b++;
-  while (a < b && /['’-]/.test(t[a])) a++;
-  while (b > a && /['’-]/.test(t[b - 1])) b--;
-  if (a === b) return null;
-  const range = document.createRange(); range.setStart(node, a); range.setEnd(node, b);
-  const box = range.getBoundingClientRect();   // ignore taps in the margin or between lines
-  if (x < box.left - 8 || x > box.right + 8 || y < box.top - 6 || y > box.bottom + 6) return null;
-  return { range, word: t.slice(a, b) };
+  const el = node?.nodeType === 1 ? node : node?.parentElement;
+  const block = el?.closest('#body p, #body li, #body blockquote, #body figcaption, #body h2, #body h3, #body h4, #reader h1, #reader .standfirst') || el?.closest(LOOKABLE);
+  if (!block) return null;
+  const data = tokenizeBlock(block);
+  const { segments, fullText, tokens, rangeFor } = data;
+  if (!tokens.length) return null;
+  let hitIdx = -1;
+  if (node?.nodeType === 3) {
+    const seg = segments.find(s => s.node === node);
+    if (seg) {
+      const fullOff = seg.start + off;
+      hitIdx = tokens.findIndex(t => fullOff >= t.start && fullOff <= t.end);
+    }
+  }
+  const near = idx => {
+    const r = rangeFor(idx, idx); if (!r) return false;
+    const box = r.getBoundingClientRect();
+    return x >= box.left - 10 && x <= box.right + 10 && y >= box.top - 8 && y <= box.bottom + 8;
+  };
+  if (hitIdx >= 0 && !near(hitIdx)) hitIdx = -1;
+  if (hitIdx < 0) hitIdx = tokens.findIndex((_, i) => near(i));
+  if (hitIdx < 0 || !/\p{L}/u.test(tokens[hitIdx].clean)) return null;
+  const [a, b] = detectPhrase(tokens, fullText, hitIdx);
+  const range = rangeFor(a, b);
+  const term = phraseText(tokens, fullText, a, b);
+  return range && term ? { ...data, a, b, range, term } : null;
 }
-function markRange(r) { if (window.Highlight && CSS.highlights) CSS.highlights.set('lookup', new Highlight(r)); }
+function markRange(r) { if (r && window.Highlight && CSS.highlights) CSS.highlights.set('lookup', new Highlight(r)); }
 document.addEventListener('click', e => {
   if (!tapMode || !e.target.closest(LOOKABLE) || e.target.closest('a, button, img, video')) return;
   if (String(getSelection()).trim()) return;   // they're selecting a phrase: leave it to the pill
-  const hit = wordAt(e.clientX, e.clientY); if (!hit || !/\p{L}/u.test(hit.word)) return;
-  markRange(hit.range); lookup(hit.word);
+  const ctx = tapContextAt(e.clientX, e.clientY); if (!ctx) return;
+  markRange(ctx.range); lookup(ctx.term, ctx);
 });
 
 // dictionaryapi.dev only knows base words, so try "elections" → "election", "running" → "run", "studied" → "study"
@@ -672,43 +986,89 @@ async function dictionary(term) {
   return null;
 }
 
-// swipe the sheet down to close it
+// swipe the sheet down to close it (skip when dragging reorder handles or tapping controls)
 {
   let y0 = null, dy = 0; const panel = $('#panel');
-  panel.addEventListener('touchstart', e => { if (panel.scrollTop <= 0) { y0 = e.touches[0].clientY; dy = 0; panel.classList.add('drag'); } }, { passive: true });
-  panel.addEventListener('touchmove', e => { if (y0 === null) return; dy = Math.max(0, e.touches[0].clientY - y0); panel.style.transform = dy ? `translateY(${dy}px)` : ''; }, { passive: true });
+  const cancelSwipe = () => { y0 = null; dy = 0; panel.classList.remove('drag'); panel.style.transform = ''; };
+  panel.addEventListener('touchstart', e => { if (e.touches.length === 1 && panel.scrollTop <= 0 && !e.target.closest('.drag-handle, input, button, label')) { y0 = e.touches[0].clientY; dy = 0; panel.classList.add('drag'); } }, { passive: true });
+  panel.addEventListener('touchmove', e => { if (y0 === null) return; if (e.touches.length !== 1 || panel.scrollTop > 0) return cancelSwipe(); dy = Math.max(0, e.touches[0].clientY - y0); panel.style.transform = dy ? `translateY(${dy}px)` : ''; }, { passive: true });
   panel.addEventListener('touchend', () => { if (y0 === null) return; panel.classList.remove('drag'); y0 = null; if (dy > 90) closeSheet(); else panel.style.transform = ''; });
+  panel.addEventListener('touchcancel', cancelSwipe, { passive: true });
 }
 
 async function wiki(term) {
+  const cleanTerm = term.replace(/['’]s$/i, '').replace(/^[^\p{L}\p{N}]+/gu, '').replace(/[,;:!?'"’”)\]]+$/g, '').trim();
+  if (!cleanTerm) return null;
   const sum = async t => { const r = await fetch('https://en.wikipedia.org/api/rest_v1/page/summary/' + encodeURIComponent(t.replace(/ /g, '_'))); if (!r.ok) throw 0; const j = await r.json(); if (j.type === 'disambiguation') throw 0; return j; };
-  try { return await sum(term); } catch {}
-  const s = await getJSON(`https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(term)}&srlimit=1&format=json&origin=*`);
-  const hit = s.query?.search?.[0]; if (!hit) return null;
-  try { return await sum(hit.title); } catch { return null; }
+  try { return await sum(cleanTerm); } catch {}
+  const s = await getJSON(`https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(cleanTerm)}&srlimit=4&format=json&origin=*`);
+  for (const hit of s.query?.search || []) {
+    try { return await sum(hit.title); } catch {}
+  }
+  return null;
 }
-async function lookup(term) {
-  const panel = $('#panel');
-  panel.innerHTML = `<div class="grab"></div><div class="ph"><h3>${esc(term)}</h3><button class="icon" id="x" aria-label="Close"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
-    <div id="dict" class="sec"><h4>Meaning</h4><div class="skel" style="height:60px;margin:0"></div></div>
-    <div id="wk" class="sec"><h4>From Wikipedia</h4><div class="skel" style="height:80px;margin:0"></div></div>`;
-  $('#sheet').classList.add('on'); $('#x').focus();
+let lookupGen = 0;
+function renderCtxBar(ctx) {
+  const wrap = $('#ctxWrap'); if (!wrap || !ctx) return;
+  const start = Math.max(0, ctx.a - 3), end = Math.min(ctx.tokens.length - 1, ctx.b + 3);
+  const chips = [];
+  for (let i = start; i <= end; i++) {
+    const on = i >= ctx.a && i <= ctx.b;
+    chips.push(`<button type="button" class="ctx-chip${on ? ' on' : ''}" data-i="${i}" aria-pressed="${on}">${esc(ctx.tokens[i].raw)}</button>`);
+  }
+  wrap.innerHTML = `<div class="ctx-lbl">Tap adjacent words to expand, or a highlighted word to narrow</div><div class="ctx">${start > 0 ? '<span class="ex" style="align-self:center">…</span>' : ''}${chips.join('')}${end < ctx.tokens.length - 1 ? '<span class="ex" style="align-self:center">…</span>' : ''}</div>`;
+}
+async function runLookup(term) {
+  const gen = ++lookupGen;
+  $('#dict').hidden = false;
+  $('#dict').innerHTML = '<h4>Meaning</h4><div class="skel" style="height:60px;margin:0"></div>';
+  $('#wk').innerHTML = '<h4>From Wikipedia</h4><div class="skel" style="height:80px;margin:0"></div>';
   const [d, w] = await Promise.allSettled([dictionary(term), wiki(term)]);
-  if (!$('#sheet').classList.contains('on')) return;
-  if (d.status === 'fulfilled' && d.value) {
+  if (gen !== lookupGen || !$('#sheet').classList.contains('on')) return;
+  const hasDict = d.status === 'fulfilled' && d.value;
+  const wv = w.status === 'fulfilled' ? w.value : null;
+  if (hasDict) {
     const { entry: e, form } = d.value; const ph = e.phonetic || e.phonetics?.find(p => p.text)?.text || '';
     const audio = e.phonetics?.find(p => p.audio)?.audio;
     $('#dict').innerHTML = `<h4>Meaning</h4>${form !== term.toLowerCase() ? `<div class="form">Showing <strong>${esc(e.word || form)}</strong></div>` : ''}${ph || audio ? `<div class="phon">${esc(ph)} ${audio ? `<button class="more" id="say" data-a="${esc(audio)}" style="margin:0 0 0 6px">▶ Listen</button>` : ''}</div>` : ''}` +
       e.meanings.slice(0, 3).map(m => `<div class="pos">${esc(m.partOfSpeech)}</div><ol>${m.definitions.slice(0, 2).map(x => `<li>${esc(x.definition)}${x.example ? `<div class="ex">“${esc(x.example)}”</div>` : ''}</li>`).join('')}</ol>`).join('') +
       (e.meanings[0]?.synonyms?.length ? `<div class="ex" style="margin-top:8px">Similar: ${esc(e.meanings[0].synonyms.slice(0, 5).join(', '))}</div>` : '');
+  } else if (term.includes(' ') && wv) {
+    $('#dict').hidden = true;   // multi-word names/entities don't need an empty dictionary box above Wikipedia
   } else {
-    $('#dict').innerHTML = `<h4>Meaning</h4><div class="ex">No dictionary entry${term.includes(' ') ? ' for this phrase' : ''}. Try selecting a single word.</div>`;
+    $('#dict').innerHTML = `<h4>Meaning</h4><div class="ex">No dictionary entry${term.includes(' ') ? ' for this phrase' : ''}.</div>`;
   }
-  const wv = w.status === 'fulfilled' ? w.value : null;
   $('#wk').innerHTML = wv ? `<h4>From Wikipedia</h4><div class="wiki">${wv.thumbnail ? `<img src="${esc(wv.thumbnail.source)}" alt="">` : ''}<div><strong>${esc(wv.title)}</strong><p>${esc(wv.extract)}</p></div></div><a class="more" href="${esc(wv.content_urls?.mobile?.page || wv.content_urls?.desktop?.page || '')}" target="_blank" rel="noopener">Read more on Wikipedia ↗</a>`
-    : '<h4>From Wikipedia</h4><div class="ex">No Wikipedia article found.</div>';
+    : `<h4>From Wikipedia</h4><div class="ex">No Wikipedia article found. <a class="more" style="margin:0 0 0 4px" href="https://en.wikipedia.org/w/index.php?search=${enc(term)}" target="_blank" rel="noopener">Search Wikipedia ↗</a></div>`;
 }
-function closeSheet() { $('#sheet').classList.remove('on'); $('#panel').style.transform = ''; CSS.highlights?.delete('lookup'); }
+async function lookup(term, ctx = null) {
+  const panel = $('#panel');
+  panel.innerHTML = `<div class="grab"></div><div class="ph"><h3 id="lkTitle">${esc(term)}</h3><button class="icon" id="x" aria-label="Close"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+    ${ctx ? '<div id="ctxWrap" class="ctx-wrap"></div>' : ''}
+    <div id="dict" class="sec"></div>
+    <div id="wk" class="sec"></div>`;
+  if (ctx) {
+    renderCtxBar(ctx);
+    $('#ctxWrap').addEventListener('click', e => {
+      const chip = e.target.closest('.ctx-chip'); if (!chip) return;
+      const i = +chip.dataset.i;
+      if (i >= ctx.a && i <= ctx.b) { if (ctx.a < ctx.b) { ctx.a = i; ctx.b = i; } else return; }
+      else if (i === ctx.a - 1) ctx.a = i;
+      else if (i === ctx.b + 1) ctx.b = i;
+      else { ctx.a = i; ctx.b = i; }
+      const next = phraseText(ctx.tokens, ctx.fullText, ctx.a, ctx.b);
+      if (!next) return;
+      markRange(ctx.rangeFor(ctx.a, ctx.b));
+      $('#lkTitle').textContent = next;
+      renderCtxBar(ctx);
+      runLookup(next);
+    });
+  }
+  $('#panel').scrollTop = 0;
+  $('#sheet').classList.add('on'); $('#x').focus();
+  runLookup(term);
+}
+function closeSheet() { $('#sheet').classList.remove('on'); $('#panel').classList.remove('drag'); $('#panel').style.transform = ''; $('#panel').scrollTop = 0; CSS.highlights?.delete('lookup'); }
 $('#sheet').addEventListener('click', e => {
   if (e.target.id === 'sheet' || e.target.closest('#x')) closeSheet();
   const s = e.target.closest('#say'); if (s) new Audio(s.dataset.a).play().catch(() => {});
@@ -717,14 +1077,122 @@ addEventListener('keydown', e => { if (e.key === 'Escape') { if ($('#sheet').cla
 
 /* ---------- wiring ---------- */
 $('#cats').addEventListener('click', e => { const b = e.target.closest('.cat'); if (b) { $('#searchForm').classList.remove('on'); reset(b.dataset.k); } });
+$('#editCatsBtn').addEventListener('click', openCatManager);
 $('#status').addEventListener('click', e => { if (e.target.id === 'retry') reset(state.cat, state.q); });
 $('#searchBtn').addEventListener('click', () => { const f = $('#searchForm'); f.classList.toggle('on'); if (f.classList.contains('on')) $('#q').focus(); });
 $('#searchForm').addEventListener('submit', e => { e.preventDefault(); const q = $('#q').value.trim(); if (q) { location.hash = ''; reset(state.cat, q); $('#q').blur(); } });
-$('#refreshBtn').addEventListener('click', () => { location.hash = ''; reset(state.q ? 'top' : state.cat); });
-$('#home').addEventListener('click', e => { e.preventDefault(); location.hash = ''; if (state.q) reset('top'); else scrollTo({ top: 0, behavior: 'smooth' }); });
+$('#refreshBtn').addEventListener('click', () => { location.hash = ''; const vis = visibleCats(); reset(state.q ? (vis[0]?.k || 'top') : state.cat); });
+$('#home').addEventListener('click', e => { e.preventDefault(); location.hash = ''; const vis = visibleCats(); if (state.q) reset(vis[0]?.k || 'top'); else scrollTo({ top: 0, behavior: 'smooth' }); });
+
+function openCatManager() {
+  const hiddenSet = new Set(catPrefs.hidden);
+  const rows = orderedCats().map(c => {
+    const off = hiddenSet.has(c.k);
+    return `<div class="cat-row${off ? ' off' : ''}" data-k="${c.k}">
+      <button type="button" class="drag-handle" aria-label="Drag to reorder ${esc(c.n)}"><svg viewBox="0 0 24 24"><path d="M5 9h14M5 15h14"/></svg></button>
+      <div class="cat-info"><b>${esc(c.n)}</b><small>${c.f ? c.f.length + ' source' + (c.f.length > 1 ? 's' : '') : 'Saved stories'}</small></div>
+      <button type="button" class="icon sm mv-up" aria-label="Move ${esc(c.n)} up">↑</button>
+      <button type="button" class="icon sm mv-dn" aria-label="Move ${esc(c.n)} down">↓</button>
+      <label class="sw"><input type="checkbox" ${off ? '' : 'checked'} aria-label="Show ${esc(c.n)}"><span></span></label>
+    </div>`;
+  }).join('');
+  $('#panel').innerHTML = `<div class="grab"></div><div class="ph"><h3>Categories</h3><button class="icon" id="x" aria-label="Close"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+    <p class="ex" style="margin:0 0 8px">Drag <b>=</b> or tap arrows to reorder. Toggle switches to show or hide categories.</p>
+    <div class="cat-mgr" id="catMgr">${rows}</div>
+    <div style="display:flex;gap:8px;margin-top:14px">
+      <button class="cat" id="catReset" type="button">Reset default</button>
+      <button class="cat" id="catDone" type="button" style="margin-left:auto;background:var(--ink);color:var(--bg);border-color:var(--ink)">Done</button>
+    </div>`;
+  const mgr = $('#catMgr'), panel = $('#panel');
+  const syncOrder = () => {
+    const all = [...mgr.querySelectorAll('.cat-row')];
+    catPrefs.order = all.map(r => r.dataset.k);
+    all.forEach((r, i) => {
+      r.querySelector('.mv-up').disabled = i === 0;
+      r.querySelector('.mv-dn').disabled = i === all.length - 1;
+    });
+    saveCatPrefs();
+    renderCats();
+  };
+  syncOrder();
+
+  // Up/down arrow clicks
+  mgr.addEventListener('click', e => {
+    const up = e.target.closest('.mv-up'), dn = e.target.closest('.mv-dn');
+    if (!up && !dn) return;
+    const row = (up || dn).closest('.cat-row');
+    if (up && row.previousElementSibling) mgr.insertBefore(row, row.previousElementSibling);
+    else if (dn && row.nextElementSibling) mgr.insertBefore(row.nextElementSibling, row);
+    syncOrder();
+  });
+
+  // Show/hide switches
+  mgr.addEventListener('change', e => {
+    const inp = e.target.closest('input[type="checkbox"]'); if (!inp) return;
+    const row = inp.closest('.cat-row'), k = row.dataset.k;
+    if (!inp.checked && visibleCats().length <= 1) {
+      inp.checked = true; toast('Keep at least one category visible'); return;
+    }
+    row.classList.toggle('off', !inp.checked);
+    const h = new Set(catPrefs.hidden);
+    if (inp.checked) h.delete(k); else h.add(k);
+    catPrefs.hidden = [...h];
+    saveCatPrefs();
+    const vis = visibleCats();
+    if (!state.q && !vis.some(c => c.k === state.cat) && vis[0]) reset(vis[0].k);
+    else renderCats();
+  });
+
+  // Touch & pointer drag-to-reorder on the grip handle (capture on mgr so DOM reordering doesn't drop capture)
+  let dragRow = null, pid = null;
+  mgr.addEventListener('pointerdown', e => {
+    const handle = e.target.closest('.drag-handle'); if (!handle) return;
+    e.preventDefault();
+    dragRow = handle.closest('.cat-row');
+    pid = e.pointerId;
+    try { mgr.setPointerCapture(pid); } catch {}
+    dragRow.classList.add('dragging');
+  });
+  mgr.addEventListener('pointermove', e => {
+    if (!dragRow || e.pointerId !== pid) return;
+    const y = e.clientY;
+    const prev = dragRow.previousElementSibling, next = dragRow.nextElementSibling;
+    if (prev) { const r = prev.getBoundingClientRect(); if (y < r.top + r.height * 0.55) mgr.insertBefore(dragRow, prev); }
+    if (next) { const r = next.getBoundingClientRect(); if (y > r.top + r.height * 0.45) mgr.insertBefore(next, dragRow); }
+    const pr = panel.getBoundingClientRect();
+    if (y < pr.top + 60) panel.scrollTop -= 10;
+    else if (y > pr.bottom - 60) panel.scrollTop += 10;
+  });
+  const endDrag = e => {
+    if (!dragRow || (e && e.pointerId !== pid)) return;
+    dragRow.classList.remove('dragging');
+    dragRow = null; pid = null;
+    syncOrder();
+  };
+  mgr.addEventListener('pointerup', endDrag);
+  mgr.addEventListener('pointercancel', endDrag);
+
+  $('#catReset').addEventListener('click', () => {
+    catPrefs = { order: defaultCatOrder(), hidden: [] };
+    saveCatPrefs(); renderCats(); openCatManager(); toast('Categories reset');
+  });
+  $('#catDone').addEventListener('click', closeSheet);
+  panel.scrollTop = 0;
+  $('#sheet').classList.add('on');
+  $('#x').focus();
+}
+
 $('#setBtn').addEventListener('click', () => {
   const k = store.get('gkey', '');
+  const fontCards = FONTS.map(f => `<button type="button" class="font-opt" data-f="${f.k}" aria-pressed="${curFont === f.k}" style="font-family:${esc(f.f)}"><b>${esc(f.n)}</b><span>Aa Bb · ${esc(f.d)}</span></button>`).join('');
   $('#panel').innerHTML = `<div class="grab"></div><div class="ph"><h3>Settings</h3><button class="icon" id="x" aria-label="Close"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+    <div class="sec"><div class="sec-h"><h4>Font (Sans-serif)</h4><button type="button" class="link-btn" id="fontReset"${curFont ? '' : ' hidden'}>Reset to serif</button></div>
+      <div class="font-grid" id="fontGrid">${fontCards}</div>
+    </div>
+    <div class="sec"><h4>Categories</h4>
+      <p class="ex" style="margin:0 0 10px">Reorder your category tabs or hide topics you don’t read.</p>
+      <button class="cat" id="openCatsBtn" type="button">Customize categories</button>
+    </div>
     <div class="sec"><h4>Guardian API key</h4>
       <p class="ex" style="margin:0 0 10px">Status: ${guardianApiDown ? 'the key isn’t working right now, so Guardian headlines come from its RSS feed (shorter articles, no paging).' : k ? 'using your own key.' : 'using the shared test key, which is often over its limit.'}
       Get a free key at <a class="more" style="margin:0" href="https://open-platform.theguardian.com/access/" target="_blank" rel="noopener">open-platform.theguardian.com</a>. It’s saved only in this browser.</p>
@@ -734,17 +1202,31 @@ $('#setBtn').addEventListener('click', () => {
       <p class="ex" style="margin:0 0 10px">Opens the newest story from every source and checks that the whole article comes through. Takes up to a minute.</p>
       <button class="cat" id="checkBtn" type="button">Check sources</button><div id="checkOut"></div>
     </div>`;
+  const syncFontUI = () => {
+    $('#fontGrid').querySelectorAll('.font-opt').forEach(b => b.setAttribute('aria-pressed', b.dataset.f === curFont));
+    $('#fontReset').hidden = !curFont;
+  };
+  $('#fontGrid').addEventListener('click', e => {
+    const b = e.target.closest('.font-opt'); if (!b) return;
+    applyFont(b.dataset.f); store.set('font', curFont); syncFontUI();
+    toast('Font: ' + (FONTS.find(x => x.k === curFont)?.n || 'Default'));
+  });
+  $('#fontReset').addEventListener('click', () => {
+    applyFont(''); store.set('font', ''); syncFontUI(); toast('Font reset to Newsreader');
+  });
+  $('#openCatsBtn').addEventListener('click', openCatManager);
   $('#checkBtn').addEventListener('click', checkSources);
+  $('#panel').scrollTop = 0;
   $('#sheet').classList.add('on');
   $('#keyForm').addEventListener('submit', e => { e.preventDefault(); store.set('gkey', $('#keyIn').value.trim()); guardianApiDown = false; closeSheet(); toast('Key saved'); location.hash = ''; reset(state.cat, state.q); });
 });
 async function checkSources() {
   const btn = $('#checkBtn'), out = $('#checkOut'); btn.disabled = true; btn.textContent = 'Checking…';
   const seen = new Set(), srcs = [];
-  CATS.forEach(c => (c.f || []).forEach(f => { if (!seen.has(f.label)) { seen.add(f.label); srcs.push(f); } }));
-  out.innerHTML = srcs.map((f, i) => `<div class="chk" id="chk${i}"><b>${esc(f.label)}</b><span>checking…</span></div>`).join('');
+  CATS.forEach(c => (c.f || []).forEach(f => { const k = f.key || f.label; if (!seen.has(k)) { seen.add(k); srcs.push({ f, cat: c.n }); } }));
+  out.innerHTML = srcs.map(({ f, cat }, i) => `<div class="chk" id="chk${i}"><b>${esc(f.label)} <small>(${esc(cat)})</small></b><span>checking…</span></div>`).join('');
   const row = (i, ok, text) => { const r = $('#chk' + i); if (r) r.querySelector('span').innerHTML = `${ok ? '✅' : '⚠️'} ${text}`; };
-  const one = async (f, i) => {
+  const one = async ({ f }, i) => {
     try {
       const list = (await f(0)).filter(x => x.title);
       const it = list.find(x => !isMedia(x.url)); if (!it) return row(i, false, 'only video or live pages right now');
@@ -759,7 +1241,7 @@ async function checkSources() {
 }
 $('#topBtn').addEventListener('click', () => scrollTo({ top: 0, behavior: 'smooth' }));
 addEventListener('hashchange', route);
-if (!CATS.some(c => c.k === state.cat)) state.cat = 'top';
+{ const vis = visibleCats(); if (!vis.some(c => c.k === state.cat)) state.cat = vis[0]?.k || 'top'; }
 renderCats(); loadMore();
 if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
 if (location.hash.startsWith('#read/')) history.replaceState(null, '', location.pathname);
