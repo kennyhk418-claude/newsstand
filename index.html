@@ -18,6 +18,9 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400..700&family=Inter:wght@400..700&family=Manrope:wght@400..700&family=Newsreader:opsz,wght@6..72,500;6..72,700&family=Plus+Jakarta+Sans:wght@400..700&family=Roboto:wght@400..700&display=swap">
+<link rel="preconnect" href="https://r.jina.ai" crossorigin>
+<link rel="preconnect" href="https://proxy.corsfix.com" crossorigin>
+<link rel="modulepreload" href="vendor/readability.js">
 <style>
 /* VOICE: a calm, fast morning paper. IDEA: a newsstand rack — tabs are the shelves.
    COLOUR: white / near-black, one newsprint red accent. TYPE: Newsreader headlines, Inter UI (customizable). */
@@ -109,6 +112,9 @@ body.reading #reader{display:block}
 .tools .sp{flex:1}
 @media(max-width:360px){.tools .icon{width:38px;height:40px}}
 .icon.on svg{fill:var(--acc);stroke:var(--acc)}
+@keyframes spin{to{transform:rotate(360deg)}}
+.icon.spin svg{animation:spin .8s linear infinite}
+.icon:disabled{opacity:.5;cursor:default;background:none}
 #tapBtn.on{background:color-mix(in srgb,var(--acc) 14%,transparent)}#tapBtn.on svg{fill:none}
 .tsz{font-weight:600;font-size:15px}
 #reader h1{font:700 clamp(28px,6vw,40px)/1.1 var(--read-font);margin:18px 0 10px;text-wrap:balance;letter-spacing:-.3px;overflow-wrap:break-word}
@@ -205,10 +211,6 @@ body.tapmode :is(#body,#reader h1,#reader .standfirst){touch-action:manipulation
 <script>
 {
 /* ---------- CONFIG ---------- */
-// The Guardian's shared "test" key is often over its limit. Get your own free key at
-// https://open-platform.theguardian.com/access/ and paste it in the app's Settings (gear icon):
-// it is saved only in your browser, so it never appears in your public GitHub code.
-const DEFAULT_GUARDIAN_KEY = 'test';
 const PAGE = 10;
 
 /* ---------- helpers ---------- */
@@ -217,6 +219,38 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt
 const strip = h => { const d = new DOMParser().parseFromString(h || '', 'text/html'); return (d.body.textContent || '').replace(/\s+/g, ' ').trim(); };
 const firstImg = h => { const m = /<img[^>]+src=["']([^"']+)/i.exec(h || ''); return m ? m[1] : ''; };
 const store = { get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
+const cleanUrl = u => String(u || '').replace(/[?&]at_(medium|campaign)=[^&]*/g, '').replace(/\?$/, '');
+// Extracted articles are cached in IndexedDB so re-opening a story (or relaunching the app) is instant.
+const ARTICLE_TTL = 7 * 864e5;
+const articleDB = (() => {
+  let p;
+  return () => p ??= new Promise((res, rej) => {
+    if (!('indexedDB' in window)) return rej(new Error('no idb'));
+    const r = indexedDB.open('newsstand', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('articles');
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  });
+})();
+async function cacheArticleGet(url) {
+  try {
+    const db = await articleDB();
+    const v = await new Promise((res, rej) => {
+      const q = db.transaction('articles').objectStore('articles').get(url);
+      q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error);
+    });
+    return v && v.html && Date.now() - v.t < ARTICLE_TTL ? v.html : '';
+  } catch { return ''; }
+}
+async function cacheArticleSet(url, html) {
+  try {
+    const db = await articleDB();
+    await new Promise((res, rej) => {
+      const q = db.transaction('articles', 'readwrite').objectStore('articles').put({ html, t: Date.now() }, url);
+      q.onsuccess = () => res(); q.onerror = () => rej(q.error);
+    });
+  } catch {}
+}
 const ago = t => {
   if (!t) return ''; const s = (Date.now() - t) / 1000;
   if (s < 60) return 'just now'; if (s < 3600) return Math.floor(s / 60) + 'm ago';
@@ -224,7 +258,22 @@ const ago = t => {
   return new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 };
 const parseDate = d => { if (!d) return 0; if (/^\d{4}-\d\d-\d\d \d/.test(d)) d = d.replace(' ', 'T') + 'Z'; const t = Date.parse(d); return isNaN(t) ? 0 : t; };
-async function getJSON(url) { const r = await fetch(url); if (!r.ok) throw new Error(r.status); return r.json(); }
+// Requests that belong to the current feed generation. Switching category aborts
+// the previous one instead of letting slow relays keep burning the free tiers.
+let feedSignal = null;
+function newFeedSignal() { try { feedSignal?.abort(); } catch {} feedSignal = new AbortController().signal; }
+function mergeSignals(...signals) {
+  const live = signals.filter(Boolean);
+  if (live.length <= 1) return live[0];
+  if (AbortSignal.any) return AbortSignal.any(live);
+  return live[0];
+}
+async function getJSON(url, opts = {}) {
+  const signal = opts.feed === false ? opts.signal : mergeSignals(opts.signal, feedSignal);
+  const r = await fetch(url, { ...opts, signal });
+  if (!r.ok) throw new Error(r.status);
+  return r.json();
+}
 function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('on'), 1800); }
 function clean(html) {
   const d = new DOMParser().parseFromString(html || '', 'text/html');
@@ -239,43 +288,20 @@ function clean(html) {
 
 /* ---------- SOURCES (all free, CORS-enabled, no sign-up) ---------- */
 const enc = encodeURIComponent;
+// corsfix is currently the fastest working relay and returns real HTML, so Readability
+// can extract a clean article. codetabs is kept as a second, fast-failing fallback.
 const RELAYS = [
-  ['allorigins', u => 'https://api.allorigins.win/raw?url=' + enc(u)],
-  ['codetabs', u => 'https://api.codetabs.com/v1/proxy/?quest=' + enc(u)],
-  ['corsproxy', u => 'https://corsproxy.io/?url=' + enc(u)]
+  ['corsfix', u => 'https://proxy.corsfix.com/?' + u],
+  ['codetabs', u => 'https://api.codetabs.com/v1/proxy/?quest=' + enc(u)]
 ];
-async function fetchText(url, ms = 15000, headers) {
-  const r = await fetch(url, { signal: AbortSignal.timeout(ms), headers }); if (!r.ok) throw new Error('error ' + r.status); return r.text();
+async function fetchText(url, ms = 12000, headers, signal, feed = true) {
+  const r = await fetch(url, { signal: mergeSignals(signal, feed ? feedSignal : null, ms ? AbortSignal.timeout(ms) : null), headers });
+  if (!r.ok) throw new Error('error ' + r.status); return r.text();
 }
 const items = new Map();
 const add = it => (items.set(it.id, it), it);
 const named = (n, f, key) => (f.label = n, f.key = key || n, f);
 
-let guardianApiDown = false;
-const gkey = () => store.get('gkey', '') || DEFAULT_GUARDIAN_KEY;
-function guardianApi(opts, page) {
-  const p = new URLSearchParams({ 'api-key': gkey(), 'page-size': opts.size || PAGE, page: page + 1, 'order-by': 'newest', 'show-fields': 'thumbnail,trailText,wordcount' });
-  if (opts.section) p.set('section', opts.section);
-  if (opts.tag) p.set('tag', opts.tag);
-  if (opts.q) { p.set('q', opts.q); p.set('order-by', 'relevance'); }
-  return getJSON('https://content.guardianapis.com/search?' + p).then(j => j.response.results.map(r => add({
-    id: 'g:' + r.id, src: 'guardian', source: 'The Guardian', title: r.webTitle, url: r.webUrl,
-    img: r.fields?.thumbnail || '', summary: strip(r.fields?.trailText), time: parseDate(r.webPublicationDate),
-    words: +r.fields?.wordcount || 0, raw: r.id, section: r.sectionName
-  })));
-}
-function guardian(opts) {
-  // If the API key is refused or over its limit, switch to the Guardian's own RSS feed for that section.
-  const viaRss = opts.q ? null : rss(`https://www.theguardian.com/${opts.tag || opts.section || 'international'}/rss`, 'The Guardian');
-  return named('The Guardian', async page => {
-    if (!guardianApiDown) {
-      try { return await guardianApi(opts, page); }
-      catch (e) { if (!viaRss) throw e; guardianApiDown = true; console.warn('Guardian API failed, using RSS:', e.message); }
-    }
-    if (!viaRss) throw new Error('429');
-    return viaRss(page);
-  }, 'guardian:' + (opts.tag || opts.section || 'top'));
-}
 const isImgUrl = u => /\.(jpe?g|png|webp|avif|gif)(\?|$)/i.test(u || '');
 function parseFeedXml(xml, name) {
   const doc = new DOMParser().parseFromString(xml, 'text/xml');
@@ -345,6 +371,10 @@ function devto() {
     }));
   });
 }
+function newsSearch(q) {
+  const f = rss('https://news.google.com/rss/search?q=' + enc(q) + '&hl=en-US&gl=US&ceid=US:en', 'Google News');
+  return named('Google News', async page => (await f(page)).slice(0, PAGE), f.key);
+}
 function hn(q) {
   return named('Hacker News', async page => {
     const url = q ? `https://hn.algolia.com/api/v1/search?tags=story&hitsPerPage=${PAGE}&page=${page}&query=${encodeURIComponent(q)}`
@@ -364,7 +394,6 @@ const CATS = [
     rss('https://www.pbs.org/newshour/feeds/rss/headlines', 'PBS NewsHour'),
     rss('https://www.cbsnews.com/latest/rss/main', 'CBS News'),
     rss('https://feeds.nbcnews.com/nbcnews/public/news', 'NBC News'),
-    guardian({ size: 5 }),
     rss('https://feeds.bbci.co.uk/news/rss.xml', 'BBC News')
   ] },
   { k: 'us', n: 'US', f: [
@@ -384,11 +413,9 @@ const CATS = [
     rss('https://feeds.npr.org/1004/rss.xml', 'NPR World'),
     rss('https://www.pbs.org/newshour/feeds/rss/world', 'PBS World'),
     rss('https://www.cbsnews.com/latest/rss/world', 'CBS World'),
-    guardian({ section: 'world', size: 6 }),
     rss('https://www.aljazeera.com/xml/rss/all.xml', 'Al Jazeera')
   ] },
   { k: 'asia', n: 'Asia', f: [
-    guardian({ tag: 'world/asia-pacific', size: 8 }),
     rss('https://feeds.bbci.co.uk/news/world/asia/rss.xml', 'BBC Asia'),
     rss('https://rthk.hk/rthk/news/rss/e_expressnews_elocal.xml', 'RTHK')
   ] },
@@ -396,7 +423,6 @@ const CATS = [
     rss('https://feeds.npr.org/1006/rss.xml', 'NPR Business'),
     rss('https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=10001147', 'CNBC'),
     rss('https://feeds.nbcnews.com/nbcnews/public/business', 'NBC Business'),
-    guardian({ section: 'business', size: 6 }),
     rss('https://feeds.bbci.co.uk/news/business/rss.xml', 'BBC Business')
   ] },
   { k: 'tech', n: 'Tech', f: [
@@ -404,15 +430,13 @@ const CATS = [
     rss('https://techcrunch.com/feed/', 'TechCrunch'),
     rss('https://www.theverge.com/rss/index.xml', 'The Verge'),
     rss('https://feeds.npr.org/1019/rss.xml', 'NPR Tech'),
-    hn(),
-    guardian({ section: 'technology', size: 5 })
+    hn()
   ] },
   { k: 'science', n: 'Science', f: [
     rss('https://feeds.npr.org/1007/rss.xml', 'NPR Science'),
     rss('https://www.pbs.org/newshour/feeds/rss/science', 'PBS Science'),
     rss('https://api.quantamagazine.org/feed/', 'Quanta Magazine'),
-    spaceflight(),
-    guardian({ section: 'science', size: 6 })
+    spaceflight()
   ] },
   { k: 'space', n: 'Space', f: [
     spaceflight(),
@@ -421,19 +445,19 @@ const CATS = [
   { k: 'dev', n: 'Developers', f: [devto()] },
   { k: 'sport', n: 'Sport', f: [
     rss('https://www.espn.com/espn/rss/news', 'ESPN'),
-    guardian({ section: 'sport' })
+    rss('https://feeds.bbci.co.uk/sport/rss.xml', 'BBC Sport'),
+    rss('https://www.cbssports.com/rss/headlines/', 'CBS Sports')
   ] },
   { k: 'culture', n: 'Culture', f: [
     rss('https://feeds.npr.org/1008/rss.xml', 'NPR Culture'),
     rss('https://www.smithsonianmag.com/rss/latest-articles/', 'Smithsonian'),
-    rss('https://www.cbsnews.com/latest/rss/entertainment', 'CBS Entertainment'),
-    guardian({ section: 'culture' })
+    rss('https://www.cbsnews.com/latest/rss/entertainment', 'CBS Entertainment')
   ] },
   { k: 'env', n: 'Environment', f: [
     rss('https://feeds.npr.org/1167/rss.xml', 'NPR Climate'),
     rss('https://grist.org/feed/', 'Grist'),
     rss('https://insideclimatenews.org/feed', 'Inside Climate News'),
-    guardian({ section: 'environment' })
+    rss('https://feeds.bbci.co.uk/news/science_and_environment/rss.xml', 'BBC Environment')
   ] },
   { k: 'saved', n: 'Saved', f: null }
 ];
@@ -472,45 +496,82 @@ function renderCats() {
   $('#cats').innerHTML = visibleCats().map(c => `<button class="cat" data-k="${c.k}" aria-pressed="${!state.q && c.k === state.cat}">${c.n}${c.k === 'saved' && saved.length ? ' · ' + saved.length : ''}</button>`).join('');
 }
 function card(it, lead) {
-  const img = it.img ? `<img class="thumb" src="${esc(it.img)}" alt="" loading="lazy" onerror="this.closest('.item').classList.add('noimg');this.remove()">` : '';
+  const img = it.img ? `<img class="thumb" src="${esc(it.img)}" alt="" loading="lazy" decoding="async" onerror="this.closest('.item').classList.add('noimg');this.remove()">` : '';
   return `<a class="item${lead && it.img ? ' lead' : ''}${it.img ? '' : ' noimg'}${readIds.has(it.id) ? ' read' : ''}" href="#read/${encodeURIComponent(it.id)}">
     <div><div class="meta"><span class="src">${esc(it.source)}</span><span>${esc(ago(it.time))}</span></div>
     <h2>${esc(it.title)}</h2>${it.summary ? `<p>${esc(it.summary)}</p>` : ''}</div>${img}</a>`;
 }
 function setStatus(html) { $('#status').innerHTML = html; }
+function renderBatch(arr) {
+  const fresh = arr.filter((x, i, a) => x.title && !state.seen.has(x.id) && a.findIndex(y => y.id === x.id) === i);
+  if (!fresh.length) return [];
+  fresh.forEach(i => state.seen.add(i.id));
+  $('#feed').insertAdjacentHTML('beforeend', fresh.map((it, n) => card(it, state.first && n === 0)).join(''));
+  state.first = false;
+  return fresh;
+}
+function roundRobin(groups) {
+  // take one story from each source in turn so no single outlet dominates
+  const out = [];
+  for (let n = 0; groups.some(g => n < g.length); n++) groups.forEach(g => g[n] && out.push(g[n]));
+  return out;
+}
 
 async function loadMore() {
   if (state.busy || state.done || state.err) return;
-  state.busy = true; const gen = state.gen;
+  state.busy = true;
+  const gen = state.gen, isFirstPage = state.first;
   if (state.cat === 'saved' && !state.q) {
     $('#feed').innerHTML = saved.length ? saved.map(i => card(i)).join('') : '';
     setStatus(saved.length ? '<div class="note">That’s everything you saved.</div>' : '<div class="note">Nothing saved yet. Tap the bookmark on any story to keep it here.</div>');
     state.done = true; state.busy = false; return;
   }
   // each source keeps its own page number, its own "finished" flag and its last error
-  if (!state.srcs) state.srcs = (state.q ? [guardian({ q: state.q, size: 7 }), hn(state.q)] : CATS.find(c => c.k === state.cat).f)
+  if (!state.srcs) state.srcs = (state.q ? [newsSearch(state.q), hn(state.q)] : CATS.find(c => c.k === state.cat).f)
     .map(f => ({ f, page: 0, done: false, fails: 0, err: '' }));
   const active = state.srcs.filter(s => !s.done);
   setStatus('<div class="skel"></div><div class="skel"></div>');
-  const res = await Promise.allSettled(active.map(s => s.f(s.page)));
-  if (gen !== state.gen) return;
-  const groups = [];
-  res.forEach((r, i) => {
-    const s = active[i];
-    if (r.status === 'fulfilled') { s.page++; s.fails = 0; s.err = ''; if (!r.value.length) s.done = true; groups.push(r.value.filter(x => x.title && !state.seen.has(x.id)).sort((a, b) => b.time - a.time)); }
-    else { s.fails++; s.err = describe(r.reason); if (s.fails >= 2) s.done = true; }   // give up on a source after 2 failures in a row
+
+  const groups = new Map();
+  const shown = [];
+  let rejected = 0;
+  const tasks = active.map(async s => {
+    try {
+      const value = await s.f(s.page);
+      if (gen !== state.gen) return;
+      s.page++; s.fails = 0; s.err = '';
+      if (!value.length) s.done = true;
+      groups.set(s, value.filter(x => x.title && !state.seen.has(x.id)).sort((a, b) => b.time - a.time));
+    } catch (e) {
+      if (gen !== state.gen) return;
+      s.fails++; s.err = describe(e); if (s.fails >= 2) s.done = true;   // give up on a source after 2 failures in a row
+      rejected++;
+      groups.set(s, []);
+    }
   });
-  // take one story from each source in turn so no single outlet dominates
-  let batch = [];
-  for (let n = 0; groups.some(g => n < g.length); n++) groups.forEach(g => g[n] && batch.push(g[n]));
-  batch = batch.filter((x, i, a) => a.findIndex(y => y.id === x.id) === i);
-  batch.forEach(i => state.seen.add(i.id));
-  $('#feed').insertAdjacentHTML('beforeend', batch.map((it, n) => card(it, state.first && n === 0)).join(''));
-  if (batch.length) state.first = false;
+
+  if (tasks.length) {
+    // Paint as soon as one source answers. The others get a short grace period so the
+    // round-robin mix stays balanced, but a slow source no longer blocks the whole list.
+    await Promise.race([
+      Promise.race(tasks).then(() => new Promise(r => setTimeout(r, 1200))),
+      Promise.all(tasks)
+    ]);
+    if (gen !== state.gen) return;
+    const paint = () => {
+      const fresh = renderBatch(roundRobin(active.map(s => groups.get(s) || [])));
+      if (fresh.length) { shown.push(...fresh); setStatus(''); }
+    };
+    paint();
+    await Promise.all(tasks);   // late sources append as they finish
+    if (gen !== state.gen) return;
+    paint();
+  }
+
   state.busy = false;
   const broken = state.srcs.filter(s => s.err);
   const empty = !$('#feed').children.length;
-  if (!batch.length && res.every(r => r.status === 'rejected')) {
+  if (empty && active.length && rejected === active.length) {
     state.err = true;   // stop auto-retrying on scroll until the person taps Try again
     setStatus(errorNote(broken)); return;
   }
@@ -520,6 +581,7 @@ async function loadMore() {
     return;
   }
   setStatus('');
+  if (isFirstPage && shown.length) prefetchArticles(shown, 2);
   if (document.documentElement.scrollHeight <= innerHeight + 200) loadMore();   // keep filling a short screen
 }
 function describe(e) {
@@ -548,6 +610,7 @@ function reset(cat, q = '') {
   }
   listScroll = 0;
   state = { cat, busy: false, done: false, seen: new Set(), q, gen: state.gen + 1, srcs: null, err: false, first: true };
+  newFeedSignal();
   if (!q) store.set('cat', cat);
   $('#feed').innerHTML = ''; renderCats(); scrollTo(0, 0); loadMore();
   document.querySelector(`.cat[data-k="${cat}"]`)?.scrollIntoView({ inline: 'center', block: 'nearest' });
@@ -602,12 +665,13 @@ async function openReader(id) {
       <button class="icon${tapMode ? ' on' : ''}" id="tapBtn" aria-label="Tap a word to look it up" aria-pressed="${tapMode}"><svg viewBox="0 0 24 24"><path d="M4 19.5V5a2 2 0 0 1 2-2h14v15H6.5A2.5 2.5 0 0 0 4 20.5 2.5 2.5 0 0 0 6.5 23H20v-5"/><path d="M9 8h7M9 12h5"/></svg></button>
       <button class="icon" id="listen" aria-label="Read aloud"><svg viewBox="0 0 24 24"><path d="M11 5 6 9H2v6h4l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></svg></button>
       <button class="icon${isSaved ? ' on' : ''}" id="save" aria-label="Save"><svg viewBox="0 0 24 24"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg></button>
+      <button class="icon" id="refreshStory" aria-label="Reload full story"><svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg></button>
       <button class="icon" id="share" aria-label="Share"><svg viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/></svg></button>
     </div>
     <div class="meta" style="margin-top:16px"><span class="src">${esc(it.source)}</span><span>${esc(ago(it.time))}</span><span id="rt"></span></div>
     <h1>${esc(it.title)}</h1>
     ${it.summary && it.src !== 'hn' ? `<p class="standfirst">${esc(it.summary)}</p>` : ''}
-    ${it.img ? `<img class="hero" src="${esc(it.img)}" alt="" onerror="this.remove()">` : ''}
+    ${it.img ? `<img class="hero" src="${esc(it.img)}" alt="" decoding="async" onerror="this.remove()">` : ''}
     <div class="hint" id="tapHint">${hintText()}</div>
     <div id="body"><div class="skel"></div><div class="skel"></div></div>
     <a class="orig" href="${esc(it.url)}" target="_blank" rel="noopener">Read on ${esc(it.source.split(' · ')[0])} ↗</a>`;
@@ -615,40 +679,62 @@ async function openReader(id) {
   let { html, extra, needFull } = await firstText(it);
   if (rgen !== readGen) return;
   if (it.full) { html = it.full; needFull = false; }
+  if (needFull) {   // a previously extracted copy makes repeat opens instant
+    const cached = await cacheArticleGet(cleanUrl(it.url));
+    if (rgen !== readGen) return;
+    if (cached) { it.full = cached; html = cached; needFull = false; }
+  }
   if (!showBody(it, here, html, extra, needFull ? '<div class="hint" id="fullNote">Loading the full story…</div>' : '')) return;
   if (!needFull) return;
   if (isMedia(it.url)) {   // video and live pages have no article to pull
     showBody(it, here, html, extra, `<div class="hint">This is a video or live page, so there’s no written article. Tap the button below to watch or follow it.</div>`); return;
   }
-  const { html: full, log } = await fullText(it.url);
+  const { html: full, log } = await getFullText(it);
   if (rgen !== readGen) return;
   if (full) { it.full = full; showBody(it, here, full, extra, ''); }
   else showBody(it, here, html, extra, `<div class="hint">Couldn’t fetch the full story this time. Tap the button below to read it on the site.<br><small>Tried: ${esc(log.join(' · '))}</small></div>`);
 }
+// Manual reload from the reader toolbar. Bypasses the article cache on purpose so a story
+// that failed or came through truncated gets a genuinely fresh attempt.
+async function refreshStory(it, btn) {
+  if (!it || document.body.classList.contains('reading') === false) return;
+  const gen = readGen, here = location.hash;
+  btn?.classList.add('spin'); if (btn) btn.disabled = true;
+  toast('Reloading story…');
+  try {
+    const { html, extra, needFull } = await firstText(it);
+    if (gen !== readGen) return;
+    if (isMedia(it.url)) {
+      showBody(it, here, html, extra, `<div class="hint">This is a video or live page, so there’s no written article. Tap the button below to watch or follow it.</div>`);
+      toast('Story reloaded'); return;
+    }
+    if (!needFull) { showBody(it, here, html, extra, ''); toast('Story reloaded'); return; }
+    const { html: full } = await fullText(cleanUrl(it.url));
+    if (gen !== readGen) return;
+    if (!full) { toast('Couldn’t reload the full story — try again'); return; }
+    it.full = full;
+    cacheArticleSet(cleanUrl(it.url), full);
+    showBody(it, here, full, extra, '');
+    toast('Story reloaded');
+  } catch {
+    if (gen === readGen) toast('Couldn’t reload the story — try again');
+  } finally {
+    btn?.classList.remove('spin'); if (btn) btn.disabled = false;
+  }
+}
 // What the source itself gives us. needFull = it's only a teaser, so the original page has to be fetched.
 async function firstText(it) {
   let html = '', extra = '', needFull = false, via = 'feed';
-  const byline = f => f.byline ? `<p><strong>${esc(f.byline)}</strong></p>` : '';
   try {
-    if (it.src === 'guardian') {
-      const j = await getJSON(`https://content.guardianapis.com/${it.raw}?api-key=${gkey()}&show-fields=body,byline`);
-      const f = j.response.content.fields || {};
-      html = byline(f) + (f.body || ''); via = 'Guardian API';
-    } else if (it.src === 'devto') {
-      html = (await getJSON('https://dev.to/api/articles/' + it.raw)).body_html; via = 'DEV API';
+    if (it.src === 'devto') {
+      html = (await getJSON('https://dev.to/api/articles/' + it.raw, { feed: false })).body_html; via = 'DEV API';
     } else if (it.src === 'hn') {
-      const j = await getJSON('https://hn.algolia.com/api/v1/items/' + it.raw);
+      const j = await getJSON('https://hn.algolia.com/api/v1/items/' + it.raw, { feed: false });
       html = j.text || '';
       needFull = !j.text && !/news\.ycombinator\.com/.test(it.url);   // a link post: fetch the linked article
       extra = '<h3>Top comments</h3>' + (j.children || []).filter(c => c.text).slice(0, 8).map(c => `<div class="comment"><b>${esc(c.author)}</b>${c.text}</div>`).join('');
     } else if (it.src === 'rss') {
       html = it.html || `<p>${esc(it.summary)}</p>`;
-      if (/theguardian\.com/.test(it.url) && !guardianApiDown) {
-        try {
-          const j = await getJSON(`https://content.guardianapis.com${new URL(it.url).pathname}?api-key=${gkey()}&show-fields=body,byline`);
-          const f = j.response.content.fields || {}; if (f.body) { html = byline(f) + f.body; via = 'Guardian API'; }
-        } catch {}
-      }
     } else {
       html = `<p>${esc(it.summary)}</p>`;
     }
@@ -676,10 +762,13 @@ function showBody(it, here, html, extra, note) {
 // with Mozilla Readability (the engine behind Firefox Reader View). A browser isn't allowed to read other
 // sites' pages directly, so the page comes through free relay services. They're raced against each other
 // and the first one that returns a real article wins.
-const READABILITY = 'https://cdn.jsdelivr.net/npm/@mozilla/readability@0.5.0/+esm';
-const MARKED = 'https://cdn.jsdelivr.net/npm/marked@12.0.2/+esm';
+const READABILITY = './vendor/readability.js';
+const MARKED = './vendor/marked.js';
 const wordCount = h => strip(h).split(' ').filter(Boolean).length;
 let readabilityLib;
+// Warm the parser/formatter during idle so the first story doesn't wait on a module download.
+const idle = window.requestIdleCallback || (fn => setTimeout(fn, 1200));
+idle(() => { import(READABILITY).catch(() => {}); import(MARKED).catch(() => {}); });
 // BBC pages carry the whole story as data inside the page; read that first, it's cleaner than guessing from the layout
 function bbcText(doc) {
   const data = doc.getElementById('__NEXT_DATA__'); if (!data) return '';
@@ -705,11 +794,9 @@ async function extract(page, url) {
   return h;
 }
 async function viaJina(url) {
-  // ask Jina to leave out menus, headers and footers; if it won't take the extra request headers, ask plainly
-  const drop = { 'X-Remove-Selector': 'nav, header, footer, aside, [role=navigation], [data-testid*=navigation]' };
-  let md;
-  try { md = await fetchText('https://r.jina.ai/' + url, 25000, drop); }
-  catch (e) { if (!(e instanceof TypeError)) throw e; md = await fetchText('https://r.jina.ai/' + url, 25000); }
+  // A plain request avoids the CORS preflight that custom headers would trigger;
+  // tidy() below already strips nav/header/footer from the result.
+  let md = await fetchText('https://r.jina.ai/' + url, 25000, undefined, undefined, false);
   if (md.includes('Markdown Content:')) md = md.slice(md.indexOf('Markdown Content:') + 17);
   const { marked } = await import(MARKED);
   const h = tidy(marked.parse(md));
@@ -748,14 +835,48 @@ function tidy(html) {
   return root.innerHTML;
 }
 async function fullText(url) {
-  url = url.replace(/[?&]at_(medium|campaign)=[^&]*/g, '').replace(/\?$/, '');   // drop BBC's RSS tracking tags
+  url = cleanUrl(url);   // drop BBC's RSS tracking tags
   const log = [];
-  const relays = RELAYS.map(([name, relay]) => fetchText(relay(url)).then(p => extract(p, url)).then(html => ({ html, via: name })).catch(e => { log.push(`${name}: ${why(e)}`); throw e; }));
-  // Jina's text is rougher, so it only joins if the relays haven't produced anything after 5 seconds
-  const jina = Promise.race([Promise.allSettled(relays), new Promise(r => setTimeout(r, 5000))])
-    .then(() => viaJina(url)).then(html => ({ html, via: 'Jina' })).catch(e => { log.push(`Jina: ${why(e)}`); throw e; });
-  const tries = [...relays, jina];
-  try { return { ...(await Promise.any(tries)), log }; } catch { return { html: '', via: '', log }; }
+  const mk = (name, p) => p.then(html => ({ html, via: name }))
+    .catch(e => { log.push(`${name}: ${why(e)}`); throw e; });
+  const relays = RELAYS.map(([name, relay]) =>
+    mk(name, fetchText(relay(url), 8000, undefined, undefined, false).then(page => extract(page, url))));
+  // Start Jina straight away: it is currently the fastest reliable path, and a working
+  // Readability relay still wins the race if it answers first.
+  const jina = mk('Jina', viaJina(url));
+  try { return { ...(await Promise.any([...relays, jina])), log }; }
+  catch { return { html: '', via: '', log }; }
+}
+// Dedupe + persist: several taps/prefetches for the same URL share one request, and a
+// successful extraction is written to IndexedDB so the next open needs no network at all.
+const fullInflight = new Map();
+async function getFullText(it) {
+  const url = cleanUrl(it.url);
+  if (!url) return { html: '', via: '', log: [] };
+  const cached = await cacheArticleGet(url);
+  if (cached) return { html: cached, via: 'cache', log: [] };
+  if (fullInflight.has(url)) return fullInflight.get(url);
+  const p = fullText(url)
+    .then(r => { if (r.html) cacheArticleSet(url, r.html); return r; })
+    .finally(() => fullInflight.delete(url));
+  fullInflight.set(url, p);
+  return p;
+}
+// Warm the first couple of stories in the background so tapping them opens instantly.
+function prefetchArticles(list, limit = 2) {
+  if (navigator.connection?.saveData) return;
+  const picks = [];
+  for (const it of list) {
+    if (picks.length >= limit) break;
+    if (it.src !== 'rss' || !it.url || it.full) continue;
+    const rough = String(it.html || '').replace(/<[^>]*>/g, ' ').split(/\s+/).filter(Boolean).length;
+    if (rough >= 250) continue;   // feed already carries the story
+    picks.push(it);
+  }
+  if (!picks.length) return;
+  const run = () => picks.forEach(it => getFullText(it).catch(() => {}));
+  if ('requestIdleCallback' in window) requestIdleCallback(run, { timeout: 4000 });
+  else setTimeout(run, 1500);
 }
 function why(e) {
   if (e?.name === 'TimeoutError') return 'too slow';
@@ -787,6 +908,7 @@ $('#reader').addEventListener('click', async e => {
     else { const { html, full, ...lite } = it; saved.unshift({ ...lite, html: it.src === 'rss' ? html : undefined }); toast('Saved'); }
     store.set('saved', saved); b.classList.toggle('on', i < 0); renderCats();
   }
+  if (b.id === 'refreshStory') { await refreshStory(it, b); }
   if (b.id === 'share') {
     try { if (navigator.share) { await navigator.share({ title: it.title, url: it.url }); return; } } catch (err) { if (err.name === 'AbortError') return; }
     try { await navigator.clipboard.writeText(it.url); toast('Link copied'); } catch { toast(it.url); }
@@ -1183,7 +1305,6 @@ function openCatManager() {
 }
 
 $('#setBtn').addEventListener('click', () => {
-  const k = store.get('gkey', '');
   const fontCards = FONTS.map(f => `<button type="button" class="font-opt" data-f="${f.k}" aria-pressed="${curFont === f.k}" style="font-family:${esc(f.f)}"><b>${esc(f.n)}</b><span>Aa Bb · ${esc(f.d)}</span></button>`).join('');
   $('#panel').innerHTML = `<div class="grab"></div><div class="ph"><h3>Settings</h3><button class="icon" id="x" aria-label="Close"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
     <div class="sec"><div class="sec-h"><h4>Font (Sans-serif)</h4><button type="button" class="link-btn" id="fontReset"${curFont ? '' : ' hidden'}>Reset to serif</button></div>
@@ -1192,11 +1313,6 @@ $('#setBtn').addEventListener('click', () => {
     <div class="sec"><h4>Categories</h4>
       <p class="ex" style="margin:0 0 10px">Reorder your category tabs or hide topics you don’t read.</p>
       <button class="cat" id="openCatsBtn" type="button">Customize categories</button>
-    </div>
-    <div class="sec"><h4>Guardian API key</h4>
-      <p class="ex" style="margin:0 0 10px">Status: ${guardianApiDown ? 'the key isn’t working right now, so Guardian headlines come from its RSS feed (shorter articles, no paging).' : k ? 'using your own key.' : 'using the shared test key, which is often over its limit.'}
-      Get a free key at <a class="more" style="margin:0" href="https://open-platform.theguardian.com/access/" target="_blank" rel="noopener">open-platform.theguardian.com</a>. It’s saved only in this browser.</p>
-      <form id="keyForm" style="display:flex;gap:8px"><input id="keyIn" value="${esc(k)}" placeholder="Paste your key" autocomplete="off" style="flex:1;font-size:16px;padding:11px 14px;border-radius:12px;border:1px solid var(--line);background:var(--soft);color:var(--ink)"><button class="cat" type="submit">Save</button></form>
     </div>
     <div class="sec"><h4>Full articles</h4>
       <p class="ex" style="margin:0 0 10px">Opens the newest story from every source and checks that the whole article comes through. Takes up to a minute.</p>
@@ -1218,7 +1334,6 @@ $('#setBtn').addEventListener('click', () => {
   $('#checkBtn').addEventListener('click', checkSources);
   $('#panel').scrollTop = 0;
   $('#sheet').classList.add('on');
-  $('#keyForm').addEventListener('submit', e => { e.preventDefault(); store.set('gkey', $('#keyIn').value.trim()); guardianApiDown = false; closeSheet(); toast('Key saved'); location.hash = ''; reset(state.cat, state.q); });
 });
 async function checkSources() {
   const btn = $('#checkBtn'), out = $('#checkOut'); btn.disabled = true; btn.textContent = 'Checking…';
@@ -1242,7 +1357,7 @@ async function checkSources() {
 $('#topBtn').addEventListener('click', () => scrollTo({ top: 0, behavior: 'smooth' }));
 addEventListener('hashchange', route);
 { const vis = visibleCats(); if (!vis.some(c => c.k === state.cat)) state.cat = vis[0]?.k || 'top'; }
-renderCats(); loadMore();
+renderCats(); newFeedSignal(); loadMore();
 if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
 if (location.hash.startsWith('#read/')) history.replaceState(null, '', location.pathname);
 }
